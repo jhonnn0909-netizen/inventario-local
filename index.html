@@ -1,0 +1,265 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventario del local</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<style>
+:root{--bg:#0f1220;--card:#1a1f36;--ink:#f2f4ff;--mut:#9aa3c7;--acc:#ffb020;--ok:#2ecc71;--bad:#ff5c5c;--line:#2b3358}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#141936;position:sticky;top:0;z-index:5}
+h1{font-size:19px;margin:0}h2{font-size:16px;margin:18px 0 8px}.mut{color:var(--mut);font-size:13px}
+main{max-width:980px;margin:auto;padding:14px 14px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.big{font-size:24px;font-weight:800}.lbl{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#10142b;color:var(--ink);margin:5px 0 10px;font-size:16px}
+button{background:var(--acc);color:#1a1200;border:0;border-radius:10px;padding:12px 16px;font-weight:800;cursor:pointer;font-size:15px}
+button.sec{background:#262e55;color:var(--ink)}button.danger{background:var(--bad);color:#fff}button:disabled{opacity:.5}
+nav{position:fixed;bottom:0;left:0;right:0;background:#141936;display:flex;overflow-x:auto;border-top:1px solid var(--line);z-index:5}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:13px 6px;font-size:13px;white-space:nowrap}
+nav button.on{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}
+.low{background:#5a3b00;color:#ffd27a}.out{background:#5a1414;color:#ffb3b3}.okb{background:#11402a;color:#8ff0bd}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.prod{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.qty{display:flex;gap:6px;align-items:center}.qty button{padding:8px 13px}.qty b{min-width:28px;text-align:center}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#000c;padding:11px 18px;border-radius:99px;display:none;z-index:9;max-width:92vw;text-align:center}
+.hide{display:none!important}.err{color:#ffb3b3}
+</style></head><body>
+<header><div><h1 id="biz">Inventario del local</h1><div class="mut" id="who"></div></div>
+<button class="sec hide" id="logout">Salir</button></header>
+<main>
+<section id="auth" class="card">
+ <h2>Ingresar</h2>
+ <label>Nombre (solo al registrarse)<input id="a-name" autocomplete="name"></label>
+ <label>Correo<input id="a-email" type="email" autocomplete="email"></label>
+ <label>Clave<input id="a-pass" type="password" autocomplete="current-password"></label>
+ <div class="row"><button id="login">Entrar</button><button class="sec" id="signup">Crear cuenta</button></div>
+ <p class="mut">El primer usuario registrado queda como <b>administrador</b>. Los demás deben ser autorizados antes por el admin con su correo y rol (socio o vendedora); si no, quedan pendientes sin acceso.</p>
+ <p class="err" id="a-err"></p>
+</section>
+
+<section id="pending" class="card hide"><h2>Cuenta pendiente</h2>
+<p>Tu cuenta existe pero aún no tiene rol. Pide al administrador que autorice tu correo como socio o vendedora y vuelve a entrar.</p></section>
+
+<div id="app" class="hide">
+ <section data-view="panel">
+  <div class="grid" id="stats"></div>
+  <div class="card"><h2>⚠️ Alertas de resurtido</h2><div id="alerts"></div></div>
+  <div class="card partner"><h2>Más vendidos (30 días)</h2><div id="top"></div></div>
+  <div class="card partner"><h2>Caja por método (hoy)</h2><div id="cash"></div>
+   <div class="row"><button id="close-cash">Cerrar caja de hoy</button>
+   <button class="sec" id="csv">Exportar ventas CSV</button></div></div>
+ </section>
+
+ <section data-view="vender" class="hide"><h2>Vender rápido</h2>
+  <input id="sale-search" placeholder="Buscar producto…">
+  <label>Método de pago<select id="sale-method">
+   <option value="efectivo">Efectivo</option><option value="nequi">Nequi</option>
+   <option value="transferencia">Transferencia</option><option value="fiado">Fiado</option></select></label>
+  <label>Cliente (si es fiado)<input id="sale-customer" placeholder="Nombre del cliente"></label>
+  <div id="sale-list"></div>
+ </section>
+
+ <section data-view="productos" class="hide"><h2>Productos y stock</h2><div id="prod-list"></div>
+  <div class="card"><h2>➕ Ingresar producto manual</h2>
+   <label>Nombre<input id="p-name" placeholder="Ej. Cerveza Poker"></label>
+   <label>Presentación<input id="p-pres" placeholder="Ej. Botella 330 ml / Lata 269 ml"></label>
+   <div class="row"><label>Precio de venta por unidad<input id="p-price" type="number" min="0" inputmode="numeric"></label>
+   <label>Stock mínimo (alerta)<input id="p-min" type="number" min="0" value="6"></label></div>
+   <button id="p-add">Crear producto</button>
+   <p class="mut">Luego entra la mercancía en “Entradas” (cajas × unidades) y el stock se suma solo.</p></div>
+ </section>
+
+ <section data-view="entradas" class="hide"><h2>Entrada de mercancía</h2>
+  <div class="card">
+   <label>Producto<select id="buy-prod"></select></label>
+   <div class="row"><label>Cajas<input id="buy-boxes" type="number" min="0" step="any" value="1"></label>
+   <label>Unidades por caja<input id="buy-upb" type="number" min="1" value="30"></label></div>
+   <label>Costo total de la(s) caja(s) $<input id="buy-cost" type="number" min="0" inputmode="numeric"></label>
+   <label>Proveedor / nota<input id="buy-note" placeholder="Ej. BEES, distribuidor…"></label>
+   <p class="mut" id="buy-preview"></p>
+   <button id="buy-add">Ingresar al stock</button></div>
+  <div class="card partner"><h2>Compras recientes (costos: solo socios)</h2><div id="buy-list"></div></div>
+ </section>
+
+ <section data-view="historial" class="hide"><h2>Ventas recientes</h2><div id="sales-list"></div>
+  <h2>Movimientos de inventario</h2><div id="mov-list"></div></section>
+
+ <section data-view="usuarios" class="hide"><h2>Usuarios y roles (admin)</h2>
+  <div class="card"><h2>Autorizar correo</h2>
+   <label>Correo<input id="inv-email" type="email"></label>
+   <label>Rol<select id="inv-role"><option value="socio">Socio</option>
+   <option value="vendedora">Vendedora</option><option value="admin">Administrador</option></select></label>
+   <button id="inv-add">Autorizar</button>
+   <p class="mut">La persona se registra con ese correo y entra ya con su rol. Comparte este enlace de la página con socios y vendedora.</p>
+   <div id="inv-list"></div></div>
+  <div class="card"><h2>Personas registradas</h2><div id="users-list"></div></div>
+  <div class="card"><h2>Nombre del local</h2><input id="biz-name"><button id="biz-save">Guardar nombre</button></div>
+ </section>
+</div>
+</main>
+<nav id="nav" class="hide">
+ <button data-go="panel" class="on">Panel</button><button data-go="vender">Vender</button>
+ <button data-go="productos">Productos</button><button data-go="entradas">Entradas</button>
+ <button data-go="historial">Historial</button><button data-go="usuarios" id="nav-users" class="hide">Usuarios</button>
+</nav>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
+const sb=window.supabase.createClient(APP_CONFIG.SUPABASE_URL,APP_CONFIG.SUPABASE_ANON_KEY);
+let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[];
+const partner=()=>me&&['admin','socio'].includes(me.role);
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
+async function load(){
+ const {data:{user}}=await sb.auth.getUser();
+ if(!user){$('auth').classList.remove('hide');return}
+ const {data:prof}=await sb.rpc('inv_ensure_profile');
+ me=prof;
+ $('auth').classList.add('hide');$('logout').classList.remove('hide');
+ if(!me||me.role==='pendiente'||!me.active){$('pending').classList.remove('hide');return}
+ $('pending').classList.add('hide');$('app').classList.remove('hide');$('nav').classList.remove('hide');
+ $('who').textContent=(me.full_name||me.email)+' · '+me.role;
+ $('nav-users').classList.toggle('hide',me.role!=='admin');
+ document.querySelectorAll('.partner').forEach(e=>e.classList.toggle('hide',!partner()));
+ const [st,pr,sa,pu,mo,pf,iv]=await Promise.all([
+  sb.from('inv_settings').select('*').eq('id',1).single(),
+  sb.from('inv_products').select('*').eq('active',true).order('name'),
+  sb.from('inv_sales').select('*').order('created_at',{ascending:false}).limit(500),
+  partner()?sb.from('inv_purchases').select('*').order('created_at',{ascending:false}).limit(100):Promise.resolve({data:[]}),
+  sb.from('inv_movements').select('*').order('created_at',{ascending:false}).limit(200),
+  partner()?sb.from('inv_profiles').select('*').order('created_at'):Promise.resolve({data:[]}),
+  me.role==='admin'?sb.from('inv_invites').select('*'):Promise.resolve({data:[]})]);
+ if(st.data){$('biz').textContent=st.data.business_name;$('biz-name').value=st.data.business_name;document.title=st.data.business_name}
+ products=pr.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];
+ render();
+}
+function period(days){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-days+1);
+ return sales.filter(s=>s.status==='activa'&&new Date(s.created_at)>=d)}
+function render(){
+ const today=period(1),week=period(7),month=period(30),sum=a=>a.reduce((x,s)=>x+ +s.total,0);
+ $('stats').innerHTML=[['Ventas hoy',money(sum(today))],['Semana',money(sum(week))],['Mes',money(sum(month))],
+  ['Unidades hoy',today.reduce((x,s)=>x+s.qty,0)],['Productos',products.length],
+  ['En alerta',products.filter(p=>p.stock<=p.min_stock).length]]
+  .map(([l,v])=>`<div class="card"><div class="lbl">${l}</div><div class="big">${v}</div></div>`).join('');
+ const low=products.filter(p=>p.stock<=p.min_stock);
+ $('alerts').innerHTML=low.length?low.map(p=>`<div class="prod"><span>${p.name} ${p.presentation||''}</span>
+  <span class="badge ${p.stock===0?'out':'low'}">${p.stock===0?'AGOTADO':'quedan '+p.stock} · resurtir</span></div>`).join('')
+  :'<p class="mut">Todo el stock está por encima del mínimo. ✅</p>';
+ const byProd={};month.forEach(s=>byProd[s.product_name]=(byProd[s.product_name]||0)+s.qty);
+ $('top').innerHTML=Object.entries(byProd).sort((a,b)=>b[1]-a[1]).slice(0,8)
+  .map(([n,q])=>`<div class="prod"><span>${n}</span><b>${q} uds</b></div>`).join('')||'<p class="mut">Sin ventas aún.</p>';
+ const methods=['efectivo','nequi','transferencia','fiado'];
+ $('cash').innerHTML=methods.map(m=>`<div class="prod"><span>${m}</span><b>${money(today.filter(s=>s.payment_method===m).reduce((x,s)=>x+ +s.total,0))}</b></div>`).join('');
+ renderSaleList();renderProducts();renderBuys();renderHistory();renderUsers();
+}
+function stockBadge(p){return p.stock===0?'<span class="badge out">agotado</span>':
+ p.stock<=p.min_stock?`<span class="badge low">quedan ${p.stock}</span>`:`<span class="badge okb">${p.stock} uds</span>`}
+function renderSaleList(){
+ const q=($('sale-search').value||'').toLowerCase();
+ $('sale-list').innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>`
+ <div class="card prod"><div><b>${p.name}</b> <span class="mut">${p.presentation||''}</span><br>
+ ${money(p.sale_price)} · ${stockBadge(p)}</div>
+ <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">1</b>
+ <button class="sec" onclick="chg('${p.id}',1)">+</button>
+ <button ${p.stock===0?'disabled':''} onclick="sell('${p.id}')">Vender</button></div></div>`).join('')
+ ||'<p class="mut">Crea el primer producto en Productos.</p>';
+}
+window.chg=(id,d)=>{const e=$('q-'+id);e.textContent=Math.max(1,+e.textContent+d)};
+window.sell=async id=>{
+ const qty=+$('q-'+id).textContent;
+ const {error}=await sb.rpc('inv_register_sale',{p_product:id,p_qty:qty,p_method:$('sale-method').value,p_customer:$('sale-customer').value});
+ if(error)return toast('⚠️ '+error.message);
+ toast('✅ Venta registrada');$('sale-customer').value='';load();
+};
+function renderProducts(){
+ $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div><b>${p.name}</b>
+  <span class="mut">${p.presentation||''}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}</div>
+  <div>${stockBadge(p)} ${partner()?`<button class="sec" onclick="adjust('${p.id}')">Ajustar</button>
+  <button class="sec" onclick="editPrice('${p.id}')">Precio</button>`:''}</div></div>`).join('')
+  ||'<p class="mut">Sin productos todavía.</p>';
+ $('buy-prod').innerHTML=products.map(p=>`<option value="${p.id}">${p.name} ${p.presentation||''} (stock ${p.stock})</option>`).join('');
+ buyPreview();
+}
+window.adjust=async id=>{const d=prompt('Ajuste de stock (+ suma, − resta). Ej: -2 por rotura');if(d===null)return;
+ const r=prompt('Motivo del ajuste');if(!r)return;
+ const {error}=await sb.rpc('inv_adjust_stock',{p_product:id,p_delta:+d,p_reason:r});
+ toast(error?'⚠️ '+error.message:'✅ Ajuste guardado');load()};
+window.editPrice=async id=>{const p=products.find(x=>x.id===id);const v=prompt('Nuevo precio de venta por unidad',p.sale_price);if(v===null)return;
+ const {error}=await sb.from('inv_products').update({sale_price:+v}).eq('id',id);
+ toast(error?'⚠️ '+error.message:'✅ Precio actualizado');load()};
+function buyPreview(){const b=+$('buy-boxes').value||0,u=+$('buy-upb').value||0,c=+$('buy-cost').value||0;
+ const units=Math.round(b*u);
+ $('buy-preview').textContent=units?`Entran ${units} unidades al stock · costo por unidad ${money(c/units)}`:''}
+['buy-boxes','buy-upb','buy-cost'].forEach(id=>$(id).addEventListener('input',buyPreview));
+function renderBuys(){
+ $('buy-list').innerHTML=purchases.map(p=>{const pr=products.find(x=>x.id===p.product_id);
+  return `<div class="prod"><span>${pr?pr.name:'Producto'} · ${p.total_units} uds<br>
+  <span class="mut">${new Date(p.created_at).toLocaleString('es-CO')} ${p.supplier||''}</span></span>
+  <b>${money(p.total_cost)}<br><span class="mut">${money(p.unit_cost)}/ud</span></b></div>`}).join('')
+  ||'<p class="mut">Sin compras registradas.</p>';
+}
+function renderHistory(){
+ const name=id=>(profiles.find(p=>p.id===id)||{}).email||'';
+ $('sales-list').innerHTML='<table><tr><th>Hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
+  sales.slice(0,60).map(s=>`<tr><td>${new Date(s.created_at).toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}
+  <br><span class="mut">${partner()?name(s.created_by):''}</span></td><td>${s.product_name}${s.customer?' · '+s.customer:''}
+  ${s.status==='anulada'?'<br><span class="badge out">anulada: '+s.void_reason+'</span>':''}</td>
+  <td>${s.qty}</td><td>${money(s.total)}</td><td>${s.payment_method}</td>
+  <td>${s.status==='activa'?`<button class="danger" onclick="voidSale('${s.id}')">Anular</button>`:''}</td></tr>`).join('')+'</table>';
+ $('mov-list').innerHTML=movements.slice(0,60).map(m=>{const pr=products.find(x=>x.id===m.product_id);
+  return `<div class="prod"><span>${m.kind} · ${pr?pr.name:''} ${m.reason?'· '+m.reason:''}<br>
+  <span class="mut">${new Date(m.created_at).toLocaleString('es-CO')}</span></span>
+  <b>${m.qty>0?'+':''}${m.qty} → ${m.stock_after}</b></div>`}).join('')||'<p class="mut">Sin movimientos.</p>';
+}
+window.voidSale=async id=>{const r=prompt('Motivo de la anulación');if(!r)return;
+ const {error}=await sb.rpc('inv_void_sale',{p_sale:id,p_reason:r});
+ toast(error?'⚠️ '+error.message:'✅ Venta anulada, stock devuelto');load()};
+function renderUsers(){
+ if(me.role!=='admin')return;
+ $('inv-list').innerHTML=invites.map(i=>`<div class="prod"><span>${i.email}</span><b>${i.role}</b></div>`).join('');
+ $('users-list').innerHTML=profiles.map(p=>`<div class="prod"><span>${p.full_name||''} ${p.email}</span>
+  <span><select onchange="setRole('${p.id}',this.value)" style="width:auto;display:inline">
+  ${['admin','socio','vendedora','pendiente'].map(r=>`<option ${r===p.role?'selected':''}>${r}</option>`).join('')}</select>
+  <button class="sec" onclick="toggleActive('${p.id}',${!p.active})">${p.active?'Desactivar':'Activar'}</button></span></div>`).join('');
+}
+window.setRole=async(id,role)=>{const {error}=await sb.from('inv_profiles').update({role}).eq('id',id);
+ toast(error?'⚠️ '+error.message:'✅ Rol actualizado');load()};
+window.toggleActive=async(id,active)=>{const {error}=await sb.from('inv_profiles').update({active}).eq('id',id);
+ toast(error?'⚠️ '+error.message:'✅ Usuario actualizado');load()};
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ document.querySelectorAll('[data-view]').forEach(v=>v.classList.toggle('hide',v.dataset.view!==b.dataset.go));});
+$('sale-search').addEventListener('input',renderSaleList);
+$('login').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('a-email').value,password:$('a-pass').value});
+ $('a-err').textContent=error?error.message:'';if(!error)load()};
+$('signup').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('a-email').value,password:$('a-pass').value,
+ options:{data:{full_name:$('a-name').value,app:'inventario'}}});
+ $('a-err').textContent=error?error.message:(data.session?'':'Cuenta creada: revisa tu correo para confirmar y luego entra.');
+ if(data.session)load()};
+$('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
+$('p-add').onclick=async()=>{const {error}=await sb.from('inv_products').insert({name:$('p-name').value.trim(),
+ presentation:$('p-pres').value.trim(),sale_price:+$('p-price').value,min_stock:+$('p-min').value||0,created_by:me.id});
+ toast(error?'⚠️ '+error.message:'✅ Producto creado');if(!error){$('p-name').value='';load()}};
+$('buy-add').onclick=async()=>{const {error}=await sb.rpc('inv_register_purchase',{p_product:$('buy-prod').value,
+ p_boxes:+$('buy-boxes').value,p_units_per_box:+$('buy-upb').value,p_total_cost:+$('buy-cost').value,
+ p_supplier:$('buy-note').value,p_note:''});
+ toast(error?'⚠️ '+error.message:'✅ Mercancía ingresada al stock');if(!error)load()};
+$('inv-add').onclick=async()=>{const {error}=await sb.from('inv_invites').upsert({email:$('inv-email').value.trim().toLowerCase(),
+ role:$('inv-role').value,invited_by:me.id});
+ toast(error?'⚠️ '+error.message:'✅ Correo autorizado');if(!error)load()};
+$('biz-save').onclick=async()=>{const {error}=await sb.from('inv_settings').update({business_name:$('biz-name').value}).eq('id',1);
+ toast(error?'⚠️ '+error.message:'✅ Nombre guardado');load()};
+$('close-cash').onclick=async()=>{const today=period(1),m=x=>today.filter(s=>s.payment_method===x).reduce((a,s)=>a+ +s.total,0);
+ const row={closure_date:new Date().toISOString().slice(0,10),efectivo:m('efectivo'),nequi:m('nequi'),
+ transferencia:m('transferencia'),fiado:m('fiado'),total:today.reduce((a,s)=>a+ +s.total,0),created_by:me.id};
+ const {error}=await sb.from('inv_cash_closures').upsert(row,{onConflict:'closure_date'});
+ toast(error?'⚠️ '+error.message:'✅ Caja cerrada: '+money(row.total))};
+$('csv').onclick=()=>{const rows=[['fecha','producto','cantidad','precio','total','metodo','cliente','estado'],
+ ...sales.map(s=>[s.created_at,s.product_name,s.qty,s.unit_price,s.total,s.payment_method,s.customer,s.status])];
+ const blob=new Blob([rows.map(r=>r.map(x=>`"${String(x??'').replaceAll('"','""')}"`).join(',')).join('\n')],{type:'text/csv'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ventas.csv';a.click()};
+load();
+</script></body></html>
