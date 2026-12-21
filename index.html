@@ -4,33 +4,54 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <style>
-:root{--bg:#0f1220;--card:#1a1f36;--ink:#f2f4ff;--mut:#9aa3c7;--acc:#ffb020;--ok:#2ecc71;--bad:#ff5c5c;--line:#2b3358}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#141936;position:sticky;top:0;z-index:5}
-h1{font-size:19px;margin:0}h2{font-size:16px;margin:18px 0 8px}.mut{color:var(--mut);font-size:13px}
+/* Identidad Disco Bar El Parche: noche azul/morada, neón y corona dorada */
+:root{--bg:#0a0620;--bg2:#160a3d;--card:#1b1145;--card2:#221457;--ink:#f4f6ff;--silver:#d7dcf5;--mut:#a9b2e0;--neon:#2fb9ff;--violet:#8b3dff;--magenta:#c93bff;--gold:#ffc21f;--gold2:#ffdf7e;--ok:#2ee6a8;--bad:#ff5c7a;--line:#3d2a8f}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);
+ background:radial-gradient(900px 500px at 85% -10%,#3b1478 0,transparent 60%),radial-gradient(700px 420px at -10% 0,#0b2a6e 0,transparent 55%),linear-gradient(180deg,var(--bg2),var(--bg) 55%);background-attachment:fixed;min-height:100vh}
+header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5;
+ background:linear-gradient(90deg,#12073a,#1d0b57 55%,#0a1e5e);border-bottom:2px solid var(--gold);box-shadow:0 2px 18px #8b3dff55}
+h1{font-size:20px;margin:0;color:#fff;letter-spacing:.02em;text-shadow:0 0 14px #2fb9ff88}
+h1 .crown{filter:drop-shadow(0 0 6px #ffc21f)}
+h2{font-size:16px;margin:18px 0 8px;color:var(--silver)}
+h2::after{content:"";display:block;width:44px;height:3px;border-radius:3px;margin-top:5px;background:linear-gradient(90deg,var(--gold),var(--magenta),var(--neon))}
+.mut{color:var(--mut);font-size:13px}
 main{max-width:980px;margin:auto;padding:14px 14px 90px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.card{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;
+ box-shadow:0 0 0 1px #2fb9ff22,0 6px 22px #0009,inset 0 1px 0 #ffffff14}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.big{font-size:24px;font-weight:800}.lbl{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
-input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#10142b;color:var(--ink);margin:5px 0 10px;font-size:16px}
-button{background:var(--acc);color:#1a1200;border:0;border-radius:10px;padding:12px 16px;font-weight:800;cursor:pointer;font-size:15px}
-button.sec{background:#262e55;color:var(--ink)}button.danger{background:var(--bad);color:#fff}button:disabled{opacity:.5}
-nav{position:fixed;bottom:0;left:0;right:0;background:#141936;display:flex;overflow-x:auto;border-top:1px solid var(--line);z-index:5}
-nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:13px 6px;font-size:13px;white-space:nowrap}
-nav button.on{color:var(--acc)}
+.big{font-size:24px;font-weight:800;color:#fff;text-shadow:0 0 12px #8b3dff66}
+.lbl{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0d0830;color:var(--ink);margin:5px 0 10px;font-size:16px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--neon);border-color:var(--neon);box-shadow:0 0 12px #2fb9ff55}
+button{background:linear-gradient(90deg,#1463ff,var(--violet) 60%,var(--magenta));color:#fff;border:1px solid #ffffff33;border-radius:10px;
+ padding:12px 16px;font-weight:800;cursor:pointer;font-size:15px;box-shadow:0 4px 16px #8b3dff55}
+button:active{transform:translateY(1px)}
+button.sec{background:#241763;color:var(--silver);border:1px solid var(--line);box-shadow:none}
+button.danger{background:linear-gradient(90deg,#c21847,#ff5c7a);color:#fff}
+button:disabled{opacity:.5}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;overflow-x:auto;z-index:5;
+ background:linear-gradient(90deg,#12073a,#1d0b57,#0a1e5e);border-top:2px solid var(--gold);box-shadow:0 -4px 20px #8b3dff44}
+nav button{flex:1;background:none;color:var(--mut);border:0;border-radius:0;padding:13px 6px;font-size:13px;white-space:nowrap;box-shadow:none}
+nav button.on{color:var(--gold2);text-shadow:0 0 10px #ffc21f88}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--silver)}
 .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}
-.low{background:#5a3b00;color:#ffd27a}.out{background:#5a1414;color:#ffb3b3}.okb{background:#11402a;color:#8ff0bd}
+.low{background:#5a3b00;color:#ffd27a;border:1px solid var(--gold)}
+.out{background:#5a1030;color:#ffb3c8;border:1px solid var(--bad)}
+.okb{background:#0b3d33;color:#8ff0d2;border:1px solid var(--ok)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
 .prod{display:flex;justify-content:space-between;gap:10px;align-items:center}
-.qty{display:flex;gap:6px;align-items:center}.qty button{padding:8px 13px}.qty b{min-width:28px;text-align:center}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#000c;padding:11px 18px;border-radius:99px;display:none;z-index:9;max-width:92vw;text-align:center}
-.hide{display:none!important}.err{color:#ffb3b3}
-#modal-ov{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:center;justify-content:center;padding:14px}
-.modal{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
-.modal h2{margin:0 0 6px;font-size:18px}.modal .row{margin-top:6px}
+.qty{display:flex;gap:6px;align-items:center}.qty button{padding:8px 13px}.qty b{min-width:28px;text-align:center;color:var(--gold2)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#160a3dee;border:1px solid var(--gold);color:#fff;
+ padding:11px 18px;border-radius:99px;display:none;z-index:9;max-width:92vw;text-align:center;box-shadow:0 0 18px #ffc21f55}
+.hide{display:none!important}.err{color:#ffb3c8}
+#modal-ov{position:fixed;inset:0;background:#05021acc;z-index:20;display:flex;align-items:center;justify-content:center;padding:14px}
+.modal{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--violet);border-radius:16px;padding:18px;width:100%;max-width:440px;max-height:90vh;overflow:auto;
+ box-shadow:0 0 0 1px #2fb9ff33,0 0 34px #8b3dff66}
+.modal h2{margin:0 0 6px;font-size:18px;color:#fff}.modal .row{margin-top:6px}
 </style></head><body>
-<header><div><h1 id="biz">Disco Bar El Parche</h1><div class="mut" id="who"></div></div>
+<header><div><h1><span class="crown">👑</span> <span id="biz">Disco Bar El Parche</span></h1><div class="mut" id="who"></div></div>
 <button class="sec hide" id="logout">Salir</button></header>
 <main>
 <section id="auth" class="card">
@@ -84,6 +105,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;b
    <label>Costo total de la(s) caja(s) $<input id="buy-cost" type="number" min="0" inputmode="numeric"></label>
    <label>Proveedor / nota<input id="buy-note" placeholder="Ej. BEES, distribuidor…"></label>
    <p class="mut" id="buy-preview"></p>
+   <div id="buy-suggest"></div>
    <button id="buy-add">Ingresar al stock</button></div>
   <div class="card partner"><h2>Compras recientes (costos: solo socios)</h2><div id="buy-list"></div></div>
  </section>
@@ -250,9 +272,40 @@ window.deleteProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return
  toast(error?'⚠️ '+error.message:(data==='desactivado'?'✅ Producto desactivado (tenía historial)':'✅ Producto eliminado'));
  if(!error)load()};
 function buyPreview(){const b=+$('buy-boxes').value||0,u=+$('buy-upb').value||0,c=+$('buy-cost').value||0;
- const units=Math.round(b*u);
- $('buy-preview').textContent=units?`Entran ${units} unidades al stock · costo por unidad ${money(c/units)}`:''}
+ const units=Math.round(b*u),unit=units?c/units:0;
+ $('buy-preview').textContent=units?`Entran ${units} unidades al stock · costo por unidad ${money(unit)}`:'';
+ const box=$('buy-suggest');
+ if(!units||!c){box.innerHTML='';return}
+ const p=products.find(x=>x.id===$('buy-prod').value);
+ const ceil100=n=>Math.ceil(n/100)*100;
+ const sug=m=>ceil100(unit/(1-m));
+ const cur=p&&+p.sale_price>0?`<p class="mut">Precio de venta actual: <b>${money(p.sale_price)}</b> · margen actual ${Math.round((1-unit/+p.sale_price)*100)}%</p>`:'';
+ const prev=document.getElementById('my-price');
+ const myVal=prev&&p&&prev.dataset.prod===p.id?prev.value:(p?p.sale_price:'');
+ box.innerHTML=`<p class="mut">Precio sugerido según tu margen de ganancia (redondeado a los $100):</p>${cur}`+
+  [0.4,0.5,0.6].map(m=>{const price=sug(m);
+   return `<div class="prod"><span>Margen ${m*100}% → <b>${money(price)}</b> por unidad</span>
+   ${admin()?`<button class="sec" onclick="useSuggested(${price})">Usar</button>`:''}</div>`}).join('')+
+  (admin()?`<div class="prod"><span><label for="my-price">O escribe tu precio $</label><br>
+   <input id="my-price" data-prod="${p?p.id:''}" type="number" inputmode="numeric" min="1" step="any"
+    value="${myVal}" placeholder="Ej. 4500">
+   <span class="mut" id="my-price-err"></span></span>
+   <button class="sec" onclick="useMyPrice()">Usar mi precio</button></div>`
+   :'<p class="mut">Solo el administrador puede cambiar el precio de venta.</p>')}
+async function applyPrice(price){const p=products.find(x=>x.id===$('buy-prod').value);if(!p||!admin())return;
+ const {error}=await sb.rpc('inv_admin_update_product',{p_product:p.id,p_name:p.name,
+  p_presentation:p.presentation||'',p_sale_price:price,p_min_stock:p.min_stock});
+ toast(error?'⚠️ '+error.message:`✅ Precio de ${p.name} actualizado a ${money(price)}`);
+ if(!error)load()}
+window.useSuggested=price=>applyPrice(price);
+window.useMyPrice=()=>{const inp=document.getElementById('my-price');if(!inp)return;
+ const price=+inp.value;
+ if(!price||price<=0){const e=document.getElementById('my-price-err');
+  if(e)e.textContent=' Escribe un precio mayor que 0.';
+  toast('⚠️ Escribe un precio mayor que 0');inp.focus();return}
+ applyPrice(price)};
 ['buy-boxes','buy-upb','buy-cost'].forEach(id=>$(id).addEventListener('input',buyPreview));
+$('buy-prod').addEventListener('change',buyPreview);
 function renderBuys(){
  $('buy-list').innerHTML=purchases.map(p=>{const pr=products.find(x=>x.id===p.product_id);
   return `<div class="prod"><span>${pr?pr.name:'Producto'} · ${p.boxes} caja(s) × ${p.units_per_box} = ${p.total_units} uds<br>
