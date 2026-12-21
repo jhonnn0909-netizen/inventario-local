@@ -26,6 +26,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;b
 .qty{display:flex;gap:6px;align-items:center}.qty button{padding:8px 13px}.qty b{min-width:28px;text-align:center}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#000c;padding:11px 18px;border-radius:99px;display:none;z-index:9;max-width:92vw;text-align:center}
 .hide{display:none!important}.err{color:#ffb3b3}
+#modal-ov{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:center;justify-content:center;padding:14px}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+.modal h2{margin:0 0 6px;font-size:18px}.modal .row{margin-top:6px}
 </style></head><body>
 <header><div><h1 id="biz">Disco Bar El Parche</h1><div class="mut" id="who"></div></div>
 <button class="sec hide" id="logout">Salir</button></header>
@@ -106,6 +109,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;b
  <button data-go="productos">Productos</button><button data-go="entradas">Entradas</button>
  <button data-go="historial">Historial</button><button data-go="usuarios" id="nav-users" class="hide">Usuarios</button>
 </nav>
+<div id="modal-ov" class="hide"><div class="modal" role="dialog" aria-modal="true">
+ <h2 id="modal-title"></h2><p class="mut" id="modal-desc"></p>
+ <div id="modal-fields"></div><p class="err" id="modal-err"></p>
+ <div class="row"><button class="sec" id="modal-cancel">Cancelar</button>
+ <button id="modal-save">Guardar</button></div></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
@@ -114,6 +122,37 @@ let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[
 const partner=()=>me&&['admin','socio'].includes(me.role);
 const admin=()=>me&&me.role==='admin';
 function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
+let modalResolve=null;
+function closeModal(v){$('modal-ov').classList.add('hide');const r=modalResolve;modalResolve=null;if(r)r(v)}
+function openModal(o){return new Promise(resolve=>{
+ modalResolve=resolve;
+ $('modal-title').textContent=o.title;$('modal-desc').textContent=o.desc||'';
+ $('modal-err').textContent='';
+ const box=$('modal-fields');box.innerHTML='';
+ (o.fields||[]).forEach(f=>{
+  const lab=document.createElement('label');lab.textContent=f.label;
+  let inp;
+  if(f.options){inp=document.createElement('select');
+   f.options.forEach(op=>{const e=document.createElement('option');e.value=op;e.textContent=op;inp.appendChild(e)});}
+  else{inp=document.createElement('input');inp.type=f.type||'text';
+   if(f.step)inp.step=f.step;if(f.min!==undefined)inp.min=f.min;
+   if(f.type==='number')inp.inputMode='numeric';if(f.placeholder)inp.placeholder=f.placeholder;}
+  inp.id='mf-'+f.name;inp.value=f.value??'';
+  lab.appendChild(inp);box.appendChild(lab);});
+ const save=$('modal-save');save.textContent=o.saveLabel||'Guardar';
+ save.className=o.danger?'danger':'';
+ $('modal-ov').classList.remove('hide');
+ const first=box.querySelector('input,select');if(first){first.focus();if(first.select)first.select()}
+ save.onclick=()=>{
+  const vals={};
+  for(const f of (o.fields||[])){const v=$('mf-'+f.name).value.trim();
+   if(f.required&&v===''){$('modal-err').textContent='Completa: '+f.label;return}
+   vals[f.name]=v;}
+  closeModal(vals);};
+ $('modal-cancel').onclick=()=>closeModal(null);
+ $('modal-ov').onclick=e=>{if(e.target.id==='modal-ov')closeModal(null)};
+});}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalResolve)closeModal(null)});
 async function load(){
  const {data:{user}}=await sb.auth.getUser();
  if(!user){$('auth').classList.remove('hide');return}
@@ -186,20 +225,27 @@ function renderProducts(){
  $('buy-prod').innerHTML=products.map(p=>`<option value="${p.id}">${p.name} ${p.presentation||''} (stock ${p.stock})</option>`).join('');
  buyPreview();
 }
-window.adjust=async id=>{const d=prompt('Ajuste de stock (+ suma, − resta). Ej: -2 por rotura');if(d===null)return;
- const r=prompt('Motivo del ajuste');if(!r)return;
- const {error}=await sb.rpc('inv_adjust_stock',{p_product:id,p_delta:+d,p_reason:r});
+window.adjust=async id=>{const p=products.find(x=>x.id===id);
+ const v=await openModal({title:'Ajustar stock',desc:p?`${p.name} ${p.presentation||''} · stock actual ${p.stock}`:'',
+  fields:[{name:'delta',label:'Ajuste de stock (+ suma, − resta)',type:'number',step:'1',placeholder:'Ej: -2 por rotura',required:true},
+  {name:'reason',label:'Motivo del ajuste',required:true}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_adjust_stock',{p_product:id,p_delta:+v.delta,p_reason:v.reason});
  toast(error?'⚠️ '+error.message:'✅ Ajuste guardado');load()};
 window.editProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return;
- const name=prompt('Nombre del producto',p.name);if(name===null)return;
- const pres=prompt('Presentación',p.presentation||'');if(pres===null)return;
- const price=prompt('Precio de venta por unidad $',p.sale_price);if(price===null)return;
- const min=prompt('Stock mínimo (alerta)',p.min_stock);if(min===null)return;
- const {error}=await sb.rpc('inv_admin_update_product',{p_product:id,p_name:name,p_presentation:pres,
-  p_sale_price:+price,p_min_stock:+min});
+ const v=await openModal({title:'Editar producto',desc:`Stock actual: ${p.stock} uds`,
+  fields:[{name:'name',label:'Nombre del producto',value:p.name,required:true},
+  {name:'pres',label:'Presentación',value:p.presentation||''},
+  {name:'price',label:'Precio de venta por unidad $',type:'number',min:'0',value:p.sale_price,required:true},
+  {name:'min',label:'Stock mínimo (alerta)',type:'number',min:'0',value:p.min_stock,required:true}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_update_product',{p_product:id,p_name:v.name,p_presentation:v.pres,
+  p_sale_price:+v.price,p_min_stock:+v.min});
  toast(error?'⚠️ '+error.message:'✅ Producto actualizado');if(!error)load()};
 window.deleteProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return;
- if(!confirm(`¿Eliminar «${p.name} ${p.presentation||''}»? Si ya tiene ventas o compras, se desactivará para no romper el historial.`))return;
+ const v=await openModal({title:'Eliminar producto',danger:true,saveLabel:'Eliminar',
+  desc:`¿Eliminar «${p.name} ${p.presentation||''}» (stock ${p.stock})? Si ya tiene ventas o compras, se desactivará para no romper el historial.`});
+ if(!v)return;
  const {data,error}=await sb.rpc('inv_admin_delete_product',{p_product:id});
  toast(error?'⚠️ '+error.message:(data==='desactivado'?'✅ Producto desactivado (tenía historial)':'✅ Producto eliminado'));
  if(!error)load()};
@@ -218,16 +264,20 @@ function renderBuys(){
 }
 window.editPurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)return;
  const pr=products.find(x=>x.id===p.product_id);
- const boxes=prompt(`Cajas de ${pr?pr.name:'producto'}`,p.boxes);if(boxes===null)return;
- const upb=prompt('Unidades por caja',p.units_per_box);if(upb===null)return;
- const cost=prompt('Costo total de la(s) caja(s) $',p.total_cost);if(cost===null)return;
- const sup=prompt('Proveedor / nota',p.supplier||'');if(sup===null)return;
- const {error}=await sb.rpc('inv_admin_update_purchase',{p_purchase:id,p_boxes:+boxes,
-  p_units_per_box:+upb,p_total_cost:+cost,p_supplier:sup,p_note:p.note||''});
+ const v=await openModal({title:'Editar entrada',desc:pr?pr.name:'Producto',
+  fields:[{name:'boxes',label:'Cajas',type:'number',min:'0',step:'any',value:p.boxes,required:true},
+  {name:'upb',label:'Unidades por caja',type:'number',min:'1',value:p.units_per_box,required:true},
+  {name:'cost',label:'Costo total de la(s) caja(s) $',type:'number',min:'0',value:p.total_cost,required:true},
+  {name:'sup',label:'Proveedor / nota',value:p.supplier||''}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_update_purchase',{p_purchase:id,p_boxes:+v.boxes,
+  p_units_per_box:+v.upb,p_total_cost:+v.cost,p_supplier:v.sup,p_note:p.note||''});
  toast(error?'⚠️ '+error.message:'✅ Entrada corregida y stock ajustado');if(!error)load()};
 window.deletePurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)return;
  const pr=products.find(x=>x.id===p.product_id);
- if(!confirm(`¿Eliminar la entrada de ${pr?pr.name:'producto'} (${p.total_units} uds, ${money(p.total_cost)})? El stock bajará ${p.total_units} unidades.`))return;
+ const v=await openModal({title:'Eliminar entrada',danger:true,saveLabel:'Eliminar',
+  desc:`¿Eliminar la entrada de ${pr?pr.name:'producto'} (${p.total_units} uds, ${money(p.total_cost)})? El stock bajará ${p.total_units} unidades.`});
+ if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_purchase',{p_purchase:id});
  toast(error?'⚠️ '+error.message:'✅ Entrada eliminada y stock corregido');if(!error)load()};
 function renderHistory(){
@@ -246,15 +296,19 @@ function renderHistory(){
   <b>${m.qty>0?'+':''}${m.qty} → ${m.stock_after}</b></div>`}).join('')||'<p class="mut">Sin movimientos.</p>';
 }
 window.editSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
- const qty=prompt(`Cantidad vendida de ${s.product_name}`,s.qty);if(qty===null)return;
- const price=prompt('Precio por unidad $',s.unit_price);if(price===null)return;
- const method=prompt('Método de pago: efectivo, nequi, transferencia o fiado',s.payment_method);if(method===null)return;
- const cust=prompt('Cliente (si es fiado)',s.customer||'');if(cust===null)return;
- const {error}=await sb.rpc('inv_admin_update_sale',{p_sale:id,p_qty:+qty,p_unit_price:+price,
-  p_method:method.trim().toLowerCase(),p_customer:cust});
+ const v=await openModal({title:'Editar venta',desc:s.product_name,
+  fields:[{name:'qty',label:'Cantidad vendida',type:'number',min:'1',value:s.qty,required:true},
+  {name:'price',label:'Precio por unidad $',type:'number',min:'0',value:s.unit_price,required:true},
+  {name:'method',label:'Método de pago',value:s.payment_method,options:['efectivo','nequi','transferencia','fiado']},
+  {name:'cust',label:'Cliente (si es fiado)',value:s.customer||''}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_update_sale',{p_sale:id,p_qty:+v.qty,p_unit_price:+v.price,
+  p_method:v.method,p_customer:v.cust});
  toast(error?'⚠️ '+error.message:'✅ Venta corregida y stock ajustado');if(!error)load()};
 window.deleteSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
- if(!confirm(`¿Eliminar la venta de ${s.product_name} ×${s.qty} (${money(s.total)})?${s.status==='activa'?' El stock subirá '+s.qty+' unidades.':''}`))return;
+ const v=await openModal({title:'Eliminar venta',danger:true,saveLabel:'Eliminar',
+  desc:`¿Eliminar la venta de ${s.product_name} ×${s.qty} (${money(s.total)})?${s.status==='activa'?' El stock subirá '+s.qty+' unidades.':''}`});
+ if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_sale',{p_sale:id});
  toast(error?'⚠️ '+error.message:'✅ Venta eliminada');if(!error)load()};
 function renderClosures(){
@@ -266,19 +320,27 @@ function renderClosures(){
  ||'<p class="mut">Sin cierres todavía.</p>';
 }
 window.editClosure=async id=>{const c=closures.find(x=>x.id===id);if(!c)return;
- const ef=prompt('Efectivo $',c.efectivo);if(ef===null)return;
- const nq=prompt('Nequi $',c.nequi);if(nq===null)return;
- const tr=prompt('Transferencia $',c.transferencia);if(tr===null)return;
- const fi=prompt('Fiado $',c.fiado);if(fi===null)return;
- const {error}=await sb.rpc('inv_admin_update_closure',{p_closure:id,p_efectivo:+ef,p_nequi:+nq,
-  p_transferencia:+tr,p_fiado:+fi});
+ const v=await openModal({title:'Editar cierre de caja',desc:'Cierre del '+c.closure_date,
+  fields:[{name:'ef',label:'Efectivo $',type:'number',min:'0',value:c.efectivo,required:true},
+  {name:'nq',label:'Nequi $',type:'number',min:'0',value:c.nequi,required:true},
+  {name:'tr',label:'Transferencia $',type:'number',min:'0',value:c.transferencia,required:true},
+  {name:'fi',label:'Fiado $',type:'number',min:'0',value:c.fiado,required:true}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_update_closure',{p_closure:id,p_efectivo:+v.ef,p_nequi:+v.nq,
+  p_transferencia:+v.tr,p_fiado:+v.fi});
  toast(error?'⚠️ '+error.message:'✅ Cierre corregido');if(!error)load()};
 window.deleteClosure=async id=>{const c=closures.find(x=>x.id===id);if(!c)return;
- if(!confirm(`¿Eliminar el cierre del ${c.closure_date} (${money(c.total)})?`))return;
+ const v=await openModal({title:'Eliminar cierre de caja',danger:true,saveLabel:'Eliminar',
+  desc:`¿Eliminar el cierre del ${c.closure_date} (${money(c.total)})?`});
+ if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_closure',{p_closure:id});
  toast(error?'⚠️ '+error.message:'✅ Cierre eliminado');if(!error)load()};
-window.voidSale=async id=>{const r=prompt('Motivo de la anulación');if(!r)return;
- const {error}=await sb.rpc('inv_void_sale',{p_sale:id,p_reason:r});
+window.voidSale=async id=>{const s=sales.find(x=>x.id===id);
+ const v=await openModal({title:'Anular venta',saveLabel:'Anular venta',
+  desc:s?`${s.product_name} ×${s.qty} (${money(s.total)}) · el stock se devuelve`:'',
+  fields:[{name:'reason',label:'Motivo de la anulación',required:true}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_void_sale',{p_sale:id,p_reason:v.reason});
  toast(error?'⚠️ '+error.message:'✅ Venta anulada, stock devuelto');load()};
 function renderUsers(){
  if(me.role!=='admin')return;
@@ -290,7 +352,9 @@ function renderUsers(){
   <button class="sec" onclick="toggleActive('${p.id}',${!p.active})">${p.active?'Desactivar':'Activar'}</button></span></div>`).join('');
 }
 window.deleteInvite=async email=>{
- if(!confirm(`¿Quitar la autorización de ${email}? Ya no podrá registrarse con ese rol.`))return;
+ const v=await openModal({title:'Quitar autorización',danger:true,saveLabel:'Eliminar',
+  desc:`¿Quitar la autorización de ${email}? Ya no podrá registrarse con ese rol.`});
+ if(!v)return;
  const {error}=await sb.from('inv_invites').delete().eq('email',email);
  toast(error?'⚠️ '+error.message:'✅ Autorización eliminada');if(!error)load()};
 window.setRole=async(id,role)=>{const {error}=await sb.from('inv_profiles').update({role}).eq('id',id);
