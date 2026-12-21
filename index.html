@@ -107,7 +107,7 @@ th{color:var(--silver)}
    <p class="mut" id="buy-preview"></p>
    <div id="buy-suggest"></div>
    <button id="buy-add">Ingresar al stock</button></div>
-  <div class="card partner"><h2>Compras recientes (costos: solo socios)</h2><div id="buy-list"></div></div>
+  <div class="card"><h2 id="buy-title">Compras recientes (costos: solo socios)</h2><div id="buy-list"></div></div>
  </section>
 
  <section data-view="historial" class="hide"><h2>Ventas recientes</h2><div id="sales-list"></div>
@@ -144,6 +144,11 @@ let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[
 const partner=()=>me&&['admin','socio'].includes(me.role);
 const admin=()=>me&&me.role==='admin';
 function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
+const fmtDate=ts=>ts?new Date(ts).toLocaleString('es-CO',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'sin fecha';
+function who(id){if(!id)return 'sin registro de usuario';
+ const pr=profiles.find(x=>x.id===id)||(me&&me.id===id?me:null);
+ return pr?(pr.full_name||pr.email):'sin registro de usuario'}
+const meta=(ts,id,verb='Registrado')=>`${verb} el ${fmtDate(ts)} por ${who(id)}`;
 let modalResolve=null;
 function closeModal(v){$('modal-ov').classList.add('hide');const r=modalResolve;modalResolve=null;if(r)r(v)}
 function openModal(o){return new Promise(resolve=>{
@@ -192,7 +197,7 @@ async function load(){
   sb.from('inv_sales').select('*').order('created_at',{ascending:false}).limit(500),
   partner()?sb.from('inv_purchases').select('*').order('created_at',{ascending:false}).limit(100):Promise.resolve({data:[]}),
   sb.from('inv_movements').select('*').order('created_at',{ascending:false}).limit(200),
-  partner()?sb.from('inv_profiles').select('*').order('created_at'):Promise.resolve({data:[]}),
+  sb.from('inv_profiles').select('*').order('created_at'),
   me.role==='admin'?sb.from('inv_invites').select('*'):Promise.resolve({data:[]}),
   partner()?sb.from('inv_cash_closures').select('*').order('closure_date',{ascending:false}).limit(30):Promise.resolve({data:[]})]);
  if(st.data){$('biz').textContent=st.data.business_name;$('biz-name').value=st.data.business_name;document.title=st.data.business_name}
@@ -239,7 +244,8 @@ window.sell=async id=>{
 };
 function renderProducts(){
  $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div><b>${p.name}</b>
-  <span class="mut">${p.presentation||''}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}</div>
+  <span class="mut">${p.presentation||''}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}<br>
+  <span class="mut">${meta(p.created_at,p.created_by,'Creado')}</span></div>
   <div>${stockBadge(p)} ${partner()?`<button class="sec" onclick="adjust('${p.id}')">Ajustar</button>`:''}
   ${admin()?`<button class="sec" onclick="editProduct('${p.id}')">✏️ Editar</button>
   <button class="danger" onclick="deleteProduct('${p.id}')">Eliminar</button>`:''}</div></div>`).join('')
@@ -307,9 +313,20 @@ window.useMyPrice=()=>{const inp=document.getElementById('my-price');if(!inp)ret
 ['buy-boxes','buy-upb','buy-cost'].forEach(id=>$(id).addEventListener('input',buyPreview));
 $('buy-prod').addEventListener('change',buyPreview);
 function renderBuys(){
+ if(!partner()){
+  $('buy-title').textContent='Mis entradas recientes';
+  const own=movements.filter(m=>m.kind==='entrada');
+  $('buy-list').innerHTML=own.map(m=>{const pr=products.find(x=>x.id===m.product_id);
+   return `<div class="prod"><span>${pr?pr.name:'Producto'} · +${m.qty} uds<br>
+   <span class="mut">${meta(m.created_at,m.created_by)}</span></span>
+   <b>stock ${m.stock_after}</b></div>`}).join('')
+   ||'<p class="mut">Sin entradas registradas por ti todavía.</p>';
+  return;
+ }
+ $('buy-title').textContent='Compras recientes (costos: solo socios)';
  $('buy-list').innerHTML=purchases.map(p=>{const pr=products.find(x=>x.id===p.product_id);
   return `<div class="prod"><span>${pr?pr.name:'Producto'} · ${p.boxes} caja(s) × ${p.units_per_box} = ${p.total_units} uds<br>
-  <span class="mut">${new Date(p.created_at).toLocaleString('es-CO')} ${p.supplier||''} ${p.note||''}</span></span>
+  <span class="mut">${meta(p.created_at,p.created_by)} ${p.supplier||''} ${p.note||''}</span></span>
   <span><b>${money(p.total_cost)}</b><br><span class="mut">${money(p.unit_cost)}/ud</span>
   ${admin()?`<br><button class="sec" onclick="editPurchase('${p.id}')">✏️ Editar</button>
   <button class="danger" onclick="deletePurchase('${p.id}')">Eliminar</button>`:''}</span></div>`}).join('')
@@ -334,10 +351,9 @@ window.deletePurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)retu
  const {error}=await sb.rpc('inv_admin_delete_purchase',{p_purchase:id});
  toast(error?'⚠️ '+error.message:'✅ Entrada eliminada y stock corregido');if(!error)load()};
 function renderHistory(){
- const name=id=>(profiles.find(p=>p.id===id)||{}).email||'';
- $('sales-list').innerHTML='<table><tr><th>Hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
-  sales.slice(0,60).map(s=>`<tr><td>${new Date(s.created_at).toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}
-  <br><span class="mut">${partner()?name(s.created_by):''}</span></td><td>${s.product_name}${s.customer?' · '+s.customer:''}
+ $('sales-list').innerHTML='<table><tr><th>Fecha y hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
+  sales.slice(0,60).map(s=>`<tr><td>${fmtDate(s.created_at)}
+  <br><span class="mut">por ${who(s.created_by)}</span></td><td>${s.product_name}${s.customer?' · '+s.customer:''}
   ${s.status==='anulada'?'<br><span class="badge out">anulada: '+s.void_reason+'</span>':''}</td>
   <td>${s.qty}</td><td>${money(s.total)}</td><td>${s.payment_method}</td>
   <td>${s.status==='activa'?`<button class="danger" onclick="voidSale('${s.id}')">Anular</button>`:''}
@@ -345,7 +361,7 @@ function renderHistory(){
   <button class="danger" onclick="deleteSale('${s.id}')">Eliminar</button>`:''}</td></tr>`).join('')+'</table>';
  $('mov-list').innerHTML=movements.slice(0,60).map(m=>{const pr=products.find(x=>x.id===m.product_id);
   return `<div class="prod"><span>${m.kind} · ${pr?pr.name:''} ${m.reason?'· '+m.reason:''}<br>
-  <span class="mut">${new Date(m.created_at).toLocaleString('es-CO')}</span></span>
+  <span class="mut">${meta(m.created_at,m.created_by)}</span></span>
   <b>${m.qty>0?'+':''}${m.qty} → ${m.stock_after}</b></div>`}).join('')||'<p class="mut">Sin movimientos.</p>';
 }
 window.editSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
@@ -366,6 +382,7 @@ window.deleteSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
  toast(error?'⚠️ '+error.message:'✅ Venta eliminada');if(!error)load()};
 function renderClosures(){
  $('closures-list').innerHTML=closures.map(c=>`<div class="prod"><span>${c.closure_date}<br>
+ <span class="mut">${meta(c.created_at,c.created_by)}</span><br>
  <span class="mut">efectivo ${money(c.efectivo)} · nequi ${money(c.nequi)} · transf. ${money(c.transferencia)} · fiado ${money(c.fiado)}</span></span>
  <span><b>${money(c.total)}</b>
  ${admin()?`<br><button class="sec" onclick="editClosure('${c.id}')">✏️ Editar</button>
@@ -397,9 +414,11 @@ window.voidSale=async id=>{const s=sales.find(x=>x.id===id);
  toast(error?'⚠️ '+error.message:'✅ Venta anulada, stock devuelto');load()};
 function renderUsers(){
  if(me.role!=='admin')return;
- $('inv-list').innerHTML=invites.map(i=>`<div class="prod"><span>${i.email}</span>
+ $('inv-list').innerHTML=invites.map(i=>`<div class="prod"><span>${i.email}<br>
+  <span class="mut">${meta(i.created_at,i.invited_by,'Autorizado')}</span></span>
   <span><b>${i.role}</b> <button class="danger" onclick="deleteInvite('${i.email}')">Eliminar</button></span></div>`).join('');
- $('users-list').innerHTML=profiles.map(p=>`<div class="prod"><span>${p.full_name||''} ${p.email}</span>
+ $('users-list').innerHTML=profiles.map(p=>`<div class="prod"><span>${p.full_name||''} ${p.email}<br>
+  <span class="mut">Registrado el ${fmtDate(p.created_at)}</span></span>
   <span><select onchange="setRole('${p.id}',this.value)" style="width:auto;display:inline">
   ${['admin','socio','vendedora','pendiente'].map(r=>`<option ${r===p.role?'selected':''}>${r}</option>`).join('')}</select>
   <button class="sec" onclick="toggleActive('${p.id}',${!p.active})">${p.active?'Desactivar':'Activar'}</button></span></div>`).join('');
@@ -443,8 +462,8 @@ $('close-cash').onclick=async()=>{const today=period(1),m=x=>today.filter(s=>s.p
  transferencia:m('transferencia'),fiado:m('fiado'),total:today.reduce((a,s)=>a+ +s.total,0),created_by:me.id};
  const {error}=await sb.from('inv_cash_closures').upsert(row,{onConflict:'closure_date'});
  toast(error?'⚠️ '+error.message:'✅ Caja cerrada: '+money(row.total));if(!error)load()};
-$('csv').onclick=()=>{const rows=[['fecha','producto','cantidad','precio','total','metodo','cliente','estado'],
- ...sales.map(s=>[s.created_at,s.product_name,s.qty,s.unit_price,s.total,s.payment_method,s.customer,s.status])];
+$('csv').onclick=()=>{const rows=[['fecha','registrado_por','producto','cantidad','precio','total','metodo','cliente','estado'],
+ ...sales.map(s=>[fmtDate(s.created_at),who(s.created_by),s.product_name,s.qty,s.unit_price,s.total,s.payment_method,s.customer,s.status])];
  const blob=new Blob([rows.map(r=>r.map(x=>`"${String(x??'').replaceAll('"','""')}"`).join(',')).join('\n')],{type:'text/csv'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ventas.csv';a.click()};
 load();
