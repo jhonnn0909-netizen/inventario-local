@@ -59,6 +59,13 @@ th{color:var(--silver)}
 .file-btn{flex:1;text-align:center;background:linear-gradient(90deg,#1463ff,var(--violet) 60%,var(--magenta));color:#fff;border:1px solid #ffffff33;border-radius:10px;padding:12px 10px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px #8b3dff55}
 .file-btn input{display:none}
 button.mini{padding:8px 10px;font-size:13px;margin:2px}
+#sale-receipt-ov{position:fixed;inset:0;background:#05021acc;z-index:23;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto}
+.sale-receipt-modal{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--gold);border-radius:16px;padding:16px;width:100%;max-width:560px;margin:auto;box-shadow:0 0 34px #8b3dff66}
+.sale-receipt-modal h2{margin:0 0 10px;color:#fff}
+#sale-receipt-img{display:block;width:100%;height:auto;border-radius:14px;border:2px solid var(--gold);box-shadow:0 10px 34px #000a}
+.receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.receipt-actions button{width:100%}
+@media(max-width:420px){.receipt-actions{grid-template-columns:1fr}}
 </style></head><body>
 <header><div><h1><span class="crown">👑</span> <span id="biz">Disco Bar El Parche</span></h1><div class="mut" id="who"></div></div>
 <button class="sec hide" id="logout">Salir</button></header>
@@ -197,6 +204,18 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
  <div id="receipt-body"></div><p class="err" id="receipt-err"></p>
  <div class="row"><button class="sec" id="receipt-cancel">Ahora no</button>
  <button id="receipt-save">Guardar foto</button></div></div></div>
+<div id="sale-receipt-ov" class="hide"><div class="sale-receipt-modal" role="dialog" aria-modal="true" aria-label="Recibo de venta">
+ <h2>🧾 Recibo de venta</h2>
+ <img id="sale-receipt-img" alt="Recibo de venta de Disco Bar El Parche">
+ <div class="receipt-actions">
+  <button class="sec" id="sale-receipt-msg">🔀 Otro mensaje</button>
+  <button id="sale-receipt-download">⬇️ Descargar imagen</button>
+  <button id="sale-receipt-share">📤 Compartir imagen</button>
+  <button class="sec" id="sale-receipt-whatsapp">💬 WhatsApp (texto)</button>
+  <button class="sec" id="sale-receipt-copy">📋 Copiar texto</button>
+  <button class="sec" id="sale-receipt-print">🖨️ Imprimir</button>
+  <button class="sec" id="sale-receipt-close">Cerrar</button>
+ </div></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
@@ -309,13 +328,13 @@ const receiptForMesa=id=>receipts.find(r=>r.mesa_id===id);
 const receiptForSale=id=>receipts.find(r=>r.sale_id===id);
 function receiptBtnMesa(m){if(m.payment_method!=='qr')return '';
  const r=receiptForMesa(m.id);
- if(r)return `<button class="sec mini" onclick="viewReceipt('${r.id}')">🧾 Ver recibo</button>`;
+ if(r)return `<button class="sec mini" onclick="viewReceipt('${r.id}')">🧾 Ver comprobante QR</button>`;
  if(partner()||m.closed_by===me.id||m.created_by===me.id)
   return `<button class="mini" onclick="addReceiptMesa('${m.id}')">📸 Agregar foto del recibo</button>`;
  return '<span class="mut">Sin foto del recibo</span>'}
 function receiptBtnSale(s){if(s.payment_method!=='qr')return '';
  const r=receiptForSale(s.id);
- if(r)return `<button class="sec mini" onclick="viewReceipt('${r.id}')">🧾 Ver recibo</button>`;
+ if(r)return `<button class="sec mini" onclick="viewReceipt('${r.id}')">🧾 Ver comprobante QR</button>`;
  if(partner()||s.created_by===me.id)
   return `<button class="mini" onclick="addReceiptSale('${s.id}')">📸 Agregar foto del recibo</button>`;
  return ''}
@@ -368,10 +387,15 @@ window.sell=async id=>{
  const p=products.find(x=>x.id===id);
  const {data,error}=await sb.rpc('inv_register_sale',{p_product:id,p_qty:qty,p_method:method,p_customer:$('sale-customer').value});
  if(error)return toast('⚠️ '+error.message);
- toast('✅ Venta registrada');$('sale-customer').value='';
+ toast('✅ Venta registrada');
+ const cust=$('sale-customer').value;$('sale-customer').value='';
  if(method==='qr'&&data&&data.id)
   await askReceipt({saleId:data.id,label:p?p.name:'Venta',total:data.total});
  await load();
+ if(data&&data.id)openSaleReceipt(receiptFromSaleRow(data,p,cust));
+ else if(p)openSaleReceipt({id:'venta-'+Date.now(),fecha:new Date().toISOString(),mesa:'Venta rápida',
+  cliente:cust,atendio:me.id,method,total:qty*+p.sale_price,
+  items:[{name:p.name+(p.presentation?' '+p.presentation:''),qty,unit:+p.sale_price,total:qty*+p.sale_price}]});
 };
 function renderProducts(){
  $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div><b>${p.name}</b>
@@ -487,7 +511,7 @@ function renderHistory(){
   <br><span class="mut">por ${who(s.created_by)}</span></td><td>${s.product_name}${s.customer?' · '+s.customer:''}
   ${s.status==='anulada'?'<br><span class="badge out">anulada: '+s.void_reason+'</span>':''}</td>
   <td>${s.qty}</td><td>${money(s.total)}</td><td>${methodLabel(s.payment_method)}</td>
-  <td>${receiptBtnSale(s)}
+  <td>${saleReceiptBtnSale(s)}${receiptBtnSale(s)}
   ${s.status==='activa'&&partner()?`<button class="danger" onclick="voidSale('${s.id}')">Anular</button>`:''}
   ${admin()?`<button class="sec" onclick="editSale('${s.id}')">✏️ Editar</button>
   <button class="danger" onclick="deleteSale('${s.id}')">Eliminar</button>`:''}</td></tr>`).join('')+'</table>';
@@ -643,7 +667,7 @@ function renderMesas(){
   <span class="mut">${items.map(i=>i.product_name+' ×'+i.qty).join(', ')}</span><br>
   <span class="mut">Abierta ${fmtDate(m.created_at)} por ${who(m.created_by)} · cobrada ${fmtDate(m.closed_at)} por ${who(m.closed_by)}</span>
   ${m.note?`<br><span class="mut">📝 ${esc(m.note)}</span>`:''}</span>
-  <span><b>${money(m.total)}</b><br>${receiptBtnMesa(m)}
+  <span><b>${money(m.total)}</b><br>${saleReceiptBtnMesa(m)}${receiptBtnMesa(m)}
   ${admin()?`<br><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa</button>
   <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa</button>`:''}</span></div></div>`}).join('')||'<p class="mut">Sin mesas cobradas todavía.</p>';
 }
@@ -714,11 +738,15 @@ window.closeMesa=async mesaId=>{
   const ok=await openModal({title:'Vuelto',saveLabel:'Cobrar '+money(total),
    desc:`Paga con ${money(paga)} · cuenta ${money(total)} · vuelto ${money(paga-total)}`});
   if(!ok)return;}
+ const snap={id:m.id,fecha:new Date().toISOString(),mesa:m.nombre,cliente:v.cust||'',
+  atendio:me.id,method:v.method,total,
+  items:items.map(i=>({name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}))};
  const {error}=await sb.rpc('inv_close_mesa',{p_mesa:mesaId,p_method:v.method,p_customer:v.cust});
  if(error)return toast('⚠️ '+error.message);
  toast('✅ Mesa cobrada: '+money(total));
  if(v.method==='qr')await askReceipt({mesaId,label:m.nombre,total});
- await load()};
+ await load();
+ openSaleReceipt(snap)};
 
 window.editMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
@@ -1045,6 +1073,246 @@ window.deleteReceipt=async id=>{
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_payment_receipt',{p_receipt:id});
  toast(error?'⚠️ '+error.message:'✅ Recibo eliminado');if(!error)await load()};
+
+// --- Recibos de venta para el cliente ---------------------------------------
+const RECEIPT_MESSAGES=[
+ '¡Gracias por parchar con nosotros! La próxima ronda de risas corre por tu cuenta… la compañía, por la nuestra. 👑',
+ 'Tu mesa ya quedó marcada como territorio de la buena vibra. Vuelve pronto, que el parche te extraña. ✨',
+ 'Dicen que quien viene a El Parche una vez, regresa con más amigos. Comprobémoslo. 😉',
+ 'Gracias por tu visita: hoy la corona de la noche fue tuya. Te esperamos para la revancha. 👑',
+ 'El parche se hace con buena gente como tú. Vuelve cuando quieras recargar la alegría. 🎶',
+ 'Si esta noche fue buena, imagina la próxima. Aquí guardamos tu puesto en la pista. 💃',
+ 'Gracias por elegirnos: tu sonrisa fue el mejor brindis de la noche. ¡Vuelve pronto! 🥂',
+ 'En El Parche cada visita se vuelve historia… y la tuya merece segunda parte. 📖✨',
+ 'Te vas, pero la buena energía se queda esperándote. Regresa pronto al parche. 🌙',
+ 'Brindamos por ti: que la semana te trate tan bien como tú nos trataste hoy. 🍻',
+ 'La música sigue, las luces quedan encendidas y tu mesa te espera. ¡Hasta la próxima! 🎧',
+ 'Gracias por venir: hoy sumaste un amigo más a la familia de El Parche. 🤝',
+ 'Que nunca te falten motivos para celebrar… y si te faltan, aquí inventamos uno contigo. 🎉',
+ 'Tu visita hizo la noche más brillante que nuestras luces de neón. Vuelve a brillar con nosotros. 💜',
+ 'El mejor plan siempre es con los tuyos, y aquí siempre hay un rincón para tu parche. 🪑✨',
+ 'Gracias por parchar: la próxima vez trae a ese amigo que siempre dice «yo me apunto». 😄',
+ 'Hoy fuiste parte de la fiesta; mañana puedes ser la razón de otra. Te esperamos. 🔥',
+ 'Que la buena suerte te acompañe como te acompañó hoy la buena música. 🍀🎶',
+ 'En El Parche no decimos adiós, decimos «nos vemos en la próxima ronda de alegría». 👋',
+ 'Gracias por tu visita: guarda este recibo como pase directo a los buenos recuerdos. 🧾💛',
+ 'La noche es joven y El Parche siempre tiene un plan para ti. Vuelve pronto. 🌃',
+ 'Celebra la vida con responsabilidad y vuelve a casa con una sonrisa: aquí te esperamos de nuevo. 🚕✨',
+ 'Tu parche, tu música, tu corona: esta siempre será tu casa de fiesta en Tumaco. 👑',
+ 'Gracias por venir a gozar: la pista ya pregunta cuándo regresas. 🕺',
+ 'Si hoy la pasaste bien, cuéntaselo a tu parche; si la pasaste increíble, tráelo contigo. 📣',
+ 'Cada brindis contigo suma: gracias por hacer parte de esta noche. ¡Repítela pronto! 🥂',
+ 'Que tus próximos días suenen tan bien como la música de esta noche. 🎵',
+ 'El Parche te despide con cariño y te espera con la cerveza fría y la música lista. 🍺🎶'];
+let currentSaleReceipt=null,currentReceiptMsg='';
+function receiptFolio(r){
+ const d=new Date(r.fecha||Date.now());
+ const ymd=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+ const raw=String(r.id||'').replace(/[^a-z0-9]/gi,'').toUpperCase();
+ return 'EP-'+ymd+'-'+(raw.slice(-6)||'000001').padStart(6,'0')}
+function canSaleReceipt(ownerId){return partner()||ownerId===me.id}
+function saleReceiptBtnMesa(m){
+ if(!canSaleReceipt(m.closed_by||m.created_by))return '';
+ return `<button class="mini" onclick="showMesaSaleReceipt('${m.id}')">🧾 Recibo</button>`}
+function saleReceiptBtnSale(s){
+ if(!canSaleReceipt(s.created_by))return '';
+ return `<button class="sec mini" onclick="showSaleSaleReceipt('${s.id}')">🧾 Recibo</button>`}
+function receiptFromMesa(m){
+ let items=mesaItems.filter(i=>i.mesa_id===m.id)
+  .map(i=>({name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}));
+ if(!items.length)items=sales.filter(x=>x.mesa_id===m.id)
+  .map(x=>({name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}));
+ return {id:m.id,fecha:m.closed_at||m.created_at,mesa:m.nombre,cliente:m.customer||'',
+  atendio:m.closed_by||m.created_by,method:m.payment_method,
+  total:+m.total||items.reduce((a,i)=>a+i.total,0),items}}
+function receiptFromSaleRow(s,p,cust){
+ return {id:s.id,fecha:s.created_at||new Date().toISOString(),mesa:'Venta rápida',
+  cliente:cust||s.customer||'',atendio:s.created_by||me.id,method:s.payment_method,
+  total:+s.total,items:[{name:s.product_name||(p?p.name:'Producto'),qty:s.qty,
+   unit:+s.unit_price,total:+s.total}]}}
+window.showMesaSaleReceipt=id=>{
+ const m=mesas.find(x=>x.id===id);if(!m)return;
+ if(!canSaleReceipt(m.closed_by||m.created_by))return toast('⚠️ Solo puedes ver recibos de tus mesas');
+ openSaleReceipt(receiptFromMesa(m))};
+window.showSaleSaleReceipt=id=>{
+ const s=sales.find(x=>x.id===id);if(!s)return;
+ if(!canSaleReceipt(s.created_by))return toast('⚠️ Solo puedes ver recibos de tus ventas');
+ if(s.mesa_id){
+  const m=mesas.find(x=>x.id===s.mesa_id);
+  if(m)return openSaleReceipt(receiptFromMesa(m));
+  const group=sales.filter(x=>x.mesa_id===s.mesa_id);
+  const parts=String(s.customer||'').split(' · ');
+  return openSaleReceipt({id:s.mesa_id,fecha:s.created_at,mesa:parts[0]||'Mesa',
+   cliente:parts.slice(1).join(' · '),atendio:s.created_by,method:s.payment_method,
+   total:group.reduce((a,x)=>a+ +x.total,0),
+   items:group.map(x=>({name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}))});}
+ openSaleReceipt(receiptFromSaleRow(s))};
+function pickReceiptMsg(exclude){
+ let msg=RECEIPT_MESSAGES[Math.floor(Math.random()*RECEIPT_MESSAGES.length)];
+ while(RECEIPT_MESSAGES.length>1&&msg===exclude)
+  msg=RECEIPT_MESSAGES[Math.floor(Math.random()*RECEIPT_MESSAGES.length)];
+ return msg}
+function receiptText(r,msg){
+ const biz=(settings&&settings.business_name)||'Disco Bar El Parche';
+ return ['👑 '+biz,'Diagonal al cementerio municipal · Tumaco','🧾 Recibo de venta '+receiptFolio(r),
+  'Fecha y hora: '+fmtDate(r.fecha),
+  (r.mesa?'Mesa: '+r.mesa:''),
+  (r.cliente?'Cliente: '+r.cliente:''),
+  'Atendió: '+who(r.atendio),'',
+  ...r.items.map(i=>`${i.name} ×${i.qty} · ${money(i.unit)} c/u = ${money(i.total)}`),'',
+  'TOTAL: '+money(r.total),'Método de pago: '+methodLabel(r.method),'',
+  '¡Gracias por tu visita!',msg,
+  'Disfruta con responsabilidad. Prohibida la venta de licor a menores de edad.']
+  .filter(x=>x!=='').join('\n')}
+function wrapCanvas(ctx,text,maxWidth){
+ const words=String(text||'').split(/\s+/).filter(Boolean),lines=[];let line='';
+ for(const w of words){
+  const test=line?line+' '+w:w;
+  if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=w}
+  else line=test}
+ if(line)lines.push(line);
+ return lines.length?lines:['']}
+function drawSaleReceipt(r,msg){
+ const W=1080,pad=72,inner=W-pad*2;
+ const biz=(settings&&settings.business_name)||'Disco Bar El Parche';
+ const measure=document.createElement('canvas').getContext('2d');
+ measure.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';
+ const itemLines=r.items.map(i=>wrapCanvas(measure,i.name,470));
+ measure.font='italic 600 40px system-ui,Segoe UI,Roboto,sans-serif';
+ const msgLines=wrapCanvas(measure,msg,inner-40);
+ const metaRows=[['Consecutivo',receiptFolio(r)],['Fecha y hora',fmtDate(r.fecha)]];
+ if(r.mesa)metaRows.push(['Mesa',r.mesa]);
+ if(r.cliente)metaRows.push(['Cliente',r.cliente]);
+ metaRows.push(['Atendió',who(r.atendio)],['Método de pago',methodLabel(r.method)]);
+ const itemsH=itemLines.reduce((a,l)=>a+Math.max(58,l.length*46+14),0);
+ const H=560+metaRows.length*54+120+itemsH+230+msgLines.length*52+190;
+ const c=document.createElement('canvas');c.width=W;c.height=H;
+ const x=c.getContext('2d');
+ const grad=x.createLinearGradient(0,0,W,H);
+ grad.addColorStop(0,'#160a3d');grad.addColorStop(.55,'#1d0b57');grad.addColorStop(1,'#0a1e5e');
+ x.fillStyle=grad;x.fillRect(0,0,W,H);
+ // Luces de neón decorativas
+ [['#2fb9ff',120,110,190],['#c93bff',960,180,230],['#8b3dff',90,H-140,210],['#ffc21f',980,H-90,150]]
+  .forEach(([col,cx,cy,rad])=>{const g=x.createRadialGradient(cx,cy,0,cx,cy,rad);
+   g.addColorStop(0,col+'55');g.addColorStop(1,col+'00');x.fillStyle=g;
+   x.beginPath();x.arc(cx,cy,rad,0,Math.PI*2);x.fill()});
+ x.strokeStyle='#ffc21f';x.lineWidth=5;x.strokeRect(26,26,W-52,H-52);
+ x.strokeStyle='#2fb9ff88';x.lineWidth=2;x.strokeRect(42,42,W-84,H-84);
+ x.textAlign='center';x.textBaseline='alphabetic';
+ x.font='110px system-ui,Segoe UI,Roboto,sans-serif';
+ x.shadowColor='#ffc21f';x.shadowBlur=34;x.fillText('👑',W/2,170);x.shadowBlur=0;
+ x.fillStyle='#ffffff';x.font='900 66px system-ui,Segoe UI,Roboto,sans-serif';
+ wrapCanvas(x,biz,inner).slice(0,2).forEach((l,i)=>x.fillText(l,W/2,252+i*72));
+ let y=252+Math.min(2,wrapCanvas(x,biz,inner).length)*72;
+ x.fillStyle='#d7dcf5';x.font='600 37px system-ui,Segoe UI,Roboto,sans-serif';
+ x.fillText('Diagonal al cementerio municipal · Tumaco',W/2,y+8);y+=58;
+ // Pastilla RECIBO DE VENTA
+ const pillW=430,pillX=(W-pillW)/2;
+ const pg=x.createLinearGradient(pillX,0,pillX+pillW,0);
+ pg.addColorStop(0,'#1463ff');pg.addColorStop(.6,'#8b3dff');pg.addColorStop(1,'#c93bff');
+ x.fillStyle=pg;x.beginPath();if(x.roundRect)x.roundRect(pillX,y,pillW,64,32);else x.rect(pillX,y,pillW,64);x.fill();
+ x.fillStyle='#fff';x.font='900 36px system-ui,Segoe UI,Roboto,sans-serif';
+ x.fillText('🧾 RECIBO DE VENTA',W/2,y+44);y+=104;
+ const line=(yy,col='#ffc21f')=>{x.strokeStyle=col;x.lineWidth=3;x.setLineDash([14,10]);
+  x.beginPath();x.moveTo(pad,yy);x.lineTo(W-pad,yy);x.stroke();x.setLineDash([])};
+ line(y);y+=58;
+ x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';
+ metaRows.forEach(([k,v])=>{
+  x.textAlign='left';x.fillStyle='#a9b2e0';x.fillText(k,pad,y);
+  x.textAlign='right';x.fillStyle='#ffffff';
+  let fs=38;x.font='600 '+fs+'px system-ui,Segoe UI,Roboto,sans-serif';
+  while(x.measureText(String(v)).width>520&&fs>27){fs-=2;
+   x.font='600 '+fs+'px system-ui,Segoe UI,Roboto,sans-serif'}
+  x.fillText(String(v),W-pad,y);
+  x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';y+=54});
+ y+=8;line(y,'#2fb9ff');y+=62;
+ x.font='900 34px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#ffdf7e';
+ x.textAlign='left';x.fillText('DETALLE',pad,y);
+ x.textAlign='center';x.fillText('CANT.',pad+545,y);
+ x.textAlign='right';x.fillText('PRECIO',pad+735,y);x.fillText('SUBTOTAL',W-pad,y);
+ y+=26;line(y,'#8b3dff');y+=58;
+ r.items.forEach((i,idx)=>{
+  const lines=itemLines[idx],rowH=Math.max(58,lines.length*46+14);
+  x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#f4f6ff';x.textAlign='left';
+  lines.forEach((l,j)=>x.fillText(l,pad,y+j*46));
+  x.textAlign='center';x.fillText('×'+i.qty,pad+545,y);
+  x.textAlign='right';x.fillText(money(i.unit),pad+735,y);
+  x.fillStyle='#ffffff';x.font='800 38px system-ui,Segoe UI,Roboto,sans-serif';
+  x.fillText(money(i.total),W-pad,y);
+  y+=rowH});
+ y+=6;line(y);y+=96;
+ x.textAlign='center';x.fillStyle='#a9b2e0';
+ x.font='800 36px system-ui,Segoe UI,Roboto,sans-serif';x.fillText('TOTAL A PAGAR',W/2,y-42);
+ x.fillStyle='#ffc21f';x.font='900 96px system-ui,Segoe UI,Roboto,sans-serif';
+ x.shadowColor='#ffc21f';x.shadowBlur=26;x.fillText(money(r.total),W/2,y+52);x.shadowBlur=0;
+ y+=112;
+ x.fillStyle='#ffffff';x.font='900 46px system-ui,Segoe UI,Roboto,sans-serif';
+ x.fillText('¡Gracias por tu visita! 🎉',W/2,y);y+=66;
+ x.fillStyle='#ffdf7e';x.font='italic 600 40px system-ui,Segoe UI,Roboto,sans-serif';
+ msgLines.forEach(l=>{x.fillText(l,W/2,y);y+=52});
+ y+=22;
+ x.fillStyle='#a9b2e0';x.font='600 29px system-ui,Segoe UI,Roboto,sans-serif';
+ x.fillText('Disfruta con responsabilidad · Prohibida la venta a menores',W/2,y);
+ return c}
+function refreshSaleReceiptImg(){
+ if(!currentSaleReceipt)return;
+ const c=drawSaleReceipt(currentSaleReceipt,currentReceiptMsg);
+ currentSaleReceipt.canvas=c;
+ $('sale-receipt-img').src=c.toDataURL('image/png')}
+function openSaleReceipt(r){
+ if(!r||!r.items||!r.items.length)return toast('⚠️ Este recibo no tiene productos');
+ currentSaleReceipt=r;currentReceiptMsg=pickReceiptMsg('');
+ refreshSaleReceiptImg();
+ $('sale-receipt-ov').classList.remove('hide');
+ $('sale-receipt-ov').scrollTop=0}
+function receiptBlob(){return new Promise(resolve=>{
+ if(currentSaleReceipt&&currentSaleReceipt.canvas)
+  currentSaleReceipt.canvas.toBlob(resolve,'image/png');
+ else resolve(null)})}
+$('sale-receipt-msg').onclick=()=>{
+ currentReceiptMsg=pickReceiptMsg(currentReceiptMsg);refreshSaleReceiptImg()};
+$('sale-receipt-close').onclick=()=>$('sale-receipt-ov').classList.add('hide');
+$('sale-receipt-ov').onclick=e=>{if(e.target.id==='sale-receipt-ov')$('sale-receipt-ov').classList.add('hide')};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')$('sale-receipt-ov').classList.add('hide')});
+$('sale-receipt-download').onclick=async()=>{
+ const blob=await receiptBlob();if(!blob)return;
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+ a.download='recibo-'+receiptFolio(currentSaleReceipt)+'.png';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+ toast('✅ Imagen del recibo descargada')};
+$('sale-receipt-share').onclick=async()=>{
+ const blob=await receiptBlob();if(!blob)return;
+ const file=new File([blob],'recibo-'+receiptFolio(currentSaleReceipt)+'.png',{type:'image/png'});
+ const text=receiptText(currentSaleReceipt,currentReceiptMsg);
+ try{
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+   await navigator.share({files:[file],title:'Recibo · Disco Bar El Parche',text});return}
+  if(navigator.share){await navigator.share({title:'Recibo · Disco Bar El Parche',text});return}
+  throw new Error('sin compartir');
+ }catch(e){
+  if(e&&e.name==='AbortError')return;
+  $('sale-receipt-download').click();
+  toast('✅ Imagen descargada para compartirla')}};
+$('sale-receipt-whatsapp').onclick=()=>{
+ if(!currentSaleReceipt)return;
+ window.open('https://wa.me/?text='+
+  encodeURIComponent(receiptText(currentSaleReceipt,currentReceiptMsg)),'_blank')};
+$('sale-receipt-copy').onclick=async()=>{
+ if(!currentSaleReceipt)return;
+ try{await navigator.clipboard.writeText(receiptText(currentSaleReceipt,currentReceiptMsg));
+  toast('✅ Recibo copiado, pégalo donde quieras')}
+ catch(e){toast('⚠️ No se pudo copiar; usa WhatsApp')}};
+$('sale-receipt-print').onclick=()=>{
+ if(!currentSaleReceipt||!currentSaleReceipt.canvas)return;
+ const w=window.open('','_blank');
+ if(!w)return toast('⚠️ El navegador bloqueó la ventana; descarga la imagen e imprímela');
+ const img=currentSaleReceipt.canvas.toDataURL('image/png');
+ w.document.write('<!doctype html><title>Recibo · Disco Bar El Parche</title>'+
+  '<style>body{margin:0;text-align:center}img{width:100%;max-width:560px}</style>'+
+  '<img src="'+img+'" onload="window.print()">');
+ w.document.close()};
+
 
 load();
 </script></body></html>
