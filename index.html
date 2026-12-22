@@ -59,7 +59,7 @@ th{color:var(--silver)}
 .file-btn{flex:1;text-align:center;background:linear-gradient(90deg,#1463ff,var(--violet) 60%,var(--magenta));color:#fff;border:1px solid #ffffff33;border-radius:10px;padding:12px 10px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px #8b3dff55}
 .file-btn input{display:none}
 button.mini{padding:8px 10px;font-size:13px;margin:2px}
-#sale-receipt-ov{position:fixed;inset:0;background:#05021acc;z-index:23;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto}
+#sale-receipt-ov{position:fixed;inset:0;background:#05021acc;z-index:25;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto}
 .sale-receipt-modal{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--gold);border-radius:16px;padding:16px;width:100%;max-width:560px;margin:auto;box-shadow:0 0 34px #8b3dff66}
 .sale-receipt-modal h2{margin:0 0 10px;color:#fff}
 #sale-receipt-img{display:block;width:100%;height:auto;border-radius:14px;border:2px solid var(--gold);box-shadow:0 10px 34px #000a}
@@ -71,7 +71,21 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 .pname{display:inline-flex;align-items:center;gap:9px;vertical-align:middle}
 .chip .pthumb{width:24px;height:24px;min-width:24px;border-radius:7px;margin-right:6px}
 .prod-img-preview{display:block;width:150px;height:150px;object-fit:cover;border-radius:14px;border:2px solid var(--gold);margin:10px auto;background:#241763}
-@media(max-width:420px){.receipt-actions{grid-template-columns:1fr}}
+#pay-ov{position:fixed;inset:0;background:#05021acc;z-index:24;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto}
+.pay-modal{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--gold);border-radius:16px;padding:18px;width:100%;max-width:520px;margin:auto;box-shadow:0 0 34px #8b3dff66}
+.pay-modal h2{margin:0 0 4px;color:#fff;font-size:22px}
+.pay-total{text-align:center;margin:14px 0;padding:14px;border:1px solid var(--gold);border-radius:14px;background:#0d0830}
+.pay-total .lbl{font-size:13px}.pay-total .amount{font-size:44px;line-height:1.05;font-weight:900;color:var(--gold);text-shadow:0 0 18px #ffc21f66}
+.pay-detail{white-space:pre-line;text-align:center}
+.pay-methods{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pay-methods button{padding:13px 5px}.pay-methods button.on{outline:3px solid var(--gold);background:linear-gradient(90deg,#b77900,var(--magenta))}
+.bill-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 12px}
+.bill-grid button{padding:14px 4px;font-size:17px}
+.pay-result{text-align:center;border-radius:14px;padding:14px;margin:12px 0;background:#0b3d33;border:1px solid var(--ok)}
+.pay-result.bad{background:#5a1030;border-color:var(--bad)}
+.pay-result .amount{font-size:40px;line-height:1.05;font-weight:900;color:#fff}
+.pay-confirm{width:100%;padding:16px;font-size:18px;margin-top:10px}
+@media(max-width:420px){.receipt-actions{grid-template-columns:1fr}.pay-methods{grid-template-columns:repeat(2,1fr)}.pay-total .amount{font-size:38px}}
 </style></head><body>
 <header><div><h1><span class="crown">👑</span> <span id="biz">Disco Bar El Parche</span></h1><div class="mut" id="who"></div></div>
 <button class="sec hide" id="logout">Salir</button></header>
@@ -114,10 +128,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
   <h2>Vender rápido (sin mesa)</h2>
   <div id="top-quick"></div>
   <input id="sale-search" placeholder="🔎 Buscar producto…">
-  <label>Método de pago<select id="sale-method">
-   <option value="efectivo">Efectivo</option><option value="nequi">Nequi</option>
-   <option value="transferencia">Transferencia</option><option value="qr">QR</option><option value="fiado">Fiado</option></select></label>
-  <label>Cliente (si es fiado)<input id="sale-customer" placeholder="Nombre del cliente"></label>
+  <p class="mut">Elige la cantidad. Con <b>🧾 Ver cuenta</b> el cliente revisa antes de pagar; con <b>💵 Cobrar</b> escoges el método y, si es efectivo, la app calcula el devuelto.</p>
   <div id="sale-list"></div>
  </section>
 
@@ -208,6 +219,29 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
  <div id="modal-fields"></div><p class="err" id="modal-err"></p>
  <div class="row"><button class="sec" id="modal-cancel">Cancelar</button>
  <button id="modal-save">Guardar</button></div></div></div>
+<div id="pay-ov" class="hide"><div class="pay-modal" role="dialog" aria-modal="true" aria-label="Cobrar">
+ <h2 id="pay-title">💵 Cobrar</h2><p class="mut pay-detail" id="pay-detail"></p>
+ <div class="pay-total"><div class="lbl">Total a pagar</div><div class="amount" id="pay-total"></div></div>
+ <button class="sec" id="pay-view-bill" style="width:100%">🧾 Ver cuenta antes de pagar</button>
+ <h2>¿Cómo paga?</h2>
+ <div class="pay-methods" id="pay-methods"></div>
+ <div id="pay-cash">
+  <label><b>Cliente paga con $</b><input id="pay-paid" type="number" min="0" inputmode="numeric" placeholder="Ej. 50000"></label>
+  <div class="bill-grid" id="pay-bills"></div>
+  <div class="pay-result" id="pay-result"></div>
+ </div>
+ <div id="pay-qr" class="hide">
+  <div id="pay-qr-body"></div>
+  <p class="mut" style="text-align:center">El cliente escanea el QR. Cuando confirme el pago, toca el botón verde de abajo.</p>
+ </div>
+ <div id="pay-fiado" class="hide">
+  <label><b>Nombre del cliente del fiado</b><input id="pay-customer" placeholder="Ej. Juan Pérez"></label>
+ </div>
+ <p class="mut hide" id="pay-note" style="text-align:center"></p>
+ <p class="err" id="pay-err"></p>
+ <button id="pay-confirm" class="pay-confirm">✅ Confirmar cobro</button>
+ <button class="sec" id="pay-cancel" style="width:100%;margin-top:8px">Cancelar</button>
+</div></div>
 <div id="qr-ov" class="hide"><div class="modal" role="dialog" aria-modal="true">
  <h2 id="qr-title">📷 QR de pago</h2><p class="mut" id="qr-desc"></p>
  <div id="qr-body"></div>
@@ -219,9 +253,10 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
  <div class="row"><button class="sec" id="receipt-cancel">Ahora no</button>
  <button id="receipt-save">Guardar foto</button></div></div></div>
 <div id="sale-receipt-ov" class="hide"><div class="sale-receipt-modal" role="dialog" aria-modal="true" aria-label="Recibo de venta">
- <h2>🧾 Recibo de venta</h2>
+ <h2 id="sale-receipt-title">🧾 Recibo de venta</h2>
  <img id="sale-receipt-img" alt="Recibo de venta de Disco Bar El Parche">
  <div class="receipt-actions">
+  <button id="sale-receipt-pay" class="hide">💵 Cobrar ahora</button>
   <button class="sec" id="sale-receipt-msg">🔀 Otro mensaje</button>
   <button id="sale-receipt-download">⬇️ Descargar imagen</button>
   <button id="sale-receipt-share">📤 Compartir imagen</button>
@@ -289,6 +324,87 @@ function openModal(o){return new Promise(resolve=>{
  $('modal-ov').onclick=e=>{if(e.target.id==='modal-ov')closeModal(null)};
 });}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalResolve)closeModal(null)});
+// --- Cobro fácil: cuenta previa, método de pago y devuelto ------------------
+let payResolve=null;
+function closePayment(v){$('pay-ov').classList.add('hide');
+ const r=payResolve;payResolve=null;if(r)r(v)}
+function openPayment(o){return new Promise(resolve=>{
+ payResolve=resolve;
+ const total=+o.total||0;
+ let method='efectivo';
+ $('pay-title').textContent='💵 Cobrar '+(o.title||'');
+ $('pay-detail').textContent=o.detail||'';
+ $('pay-total').textContent=money(total);
+ $('pay-paid').value='';$('pay-customer').value=o.customer||'';
+ $('pay-err').textContent='';
+ const labels={efectivo:'💵 Efectivo',nequi:'📱 Nequi',transferencia:'🏦 Transferencia',
+  qr:'📷 QR',fiado:'📒 Fiado'};
+ $('pay-methods').innerHTML=METHODS.map(m=>
+  `<button type="button" class="sec" data-pay-method="${m}">${labels[m]}</button>`).join('');
+ $('pay-bills').innerHTML=[5000,10000,20000,50000,100000].map(v=>
+  `<button type="button" class="sec" data-bill="${v}">${money(v)}</button>`).join('')+
+  `<button type="button" data-bill="${total}">Exacto<br>${money(total)}</button>`;
+ const hasQr=settings&&settings.qr_image;
+ $('pay-qr-body').innerHTML=hasQr
+  ?`<img class="qr-img" src="${settings.qr_image}" alt="QR de pago del negocio">`
+  :'<p class="err" style="text-align:center">El administrador aún no cargó el QR del negocio.</p>';
+ function refresh(){
+  document.querySelectorAll('[data-pay-method]').forEach(b=>
+   b.classList.toggle('on',b.dataset.payMethod===method));
+  $('pay-cash').classList.toggle('hide',method!=='efectivo');
+  $('pay-qr').classList.toggle('hide',method!=='qr');
+  $('pay-fiado').classList.toggle('hide',method!=='fiado');
+  $('pay-note').classList.toggle('hide',!['nequi','transferencia'].includes(method));
+  $('pay-note').textContent=method==='nequi'
+   ?'Confirma que el dinero llegó a Nequi y toca el botón de abajo.'
+   :'Confirma que la transferencia llegó y toca el botón de abajo.';
+  const paid=+$('pay-paid').value||0,box=$('pay-result');
+  if(method==='efectivo'){
+   if(!paid){box.className='pay-result bad';
+    box.innerHTML='<div class="lbl">Devuelto</div><div class="amount">—</div>'+
+     '<div>Escribe con cuánto paga o toca un billete.</div>'}
+   else if(paid<total){box.className='pay-result bad';
+    box.innerHTML='<div class="lbl">⚠️ Falta dinero</div><div class="amount">'+
+     money(total-paid)+'</div><div>La cuenta es '+money(total)+
+     ' y el cliente pagó '+money(paid)+'.</div>'}
+   else{box.className='pay-result';
+    box.innerHTML='<div class="lbl">💵 Devuelto para el cliente</div><div class="amount">'+
+     money(paid-total)+'</div><div>Pagó con '+money(paid)+' · cuenta '+money(total)+'</div>'}
+  }
+  const ok=method!=='efectivo'||paid>=total;
+  $('pay-confirm').disabled=!ok;
+  $('pay-confirm').textContent=!ok?'⚠️ Falta dinero para cobrar'
+   :method==='qr'?'✅ Ya pagó por QR · cobrar '+money(total)
+   :method==='fiado'?'📒 Guardar fiado · '+money(total)
+   :'✅ Confirmar cobro · '+money(total);
+ }
+ document.querySelectorAll('[data-pay-method]').forEach(b=>b.onclick=()=>{
+  method=b.dataset.payMethod;$('pay-err').textContent='';refresh();
+  if(method==='efectivo')$('pay-paid').focus();
+  if(method==='fiado')$('pay-customer').focus();});
+ document.querySelectorAll('[data-bill]').forEach(b=>b.onclick=()=>{
+  $('pay-paid').value=b.dataset.bill;$('pay-err').textContent='';refresh()});
+ $('pay-paid').oninput=()=>{$('pay-err').textContent='';refresh()};
+ $('pay-customer').oninput=()=>$('pay-err').textContent='';
+ $('pay-view-bill').onclick=()=>{if(o.onViewBill)o.onViewBill()};
+ $('pay-cancel').onclick=()=>closePayment(null);
+ $('pay-ov').onclick=e=>{if(e.target.id==='pay-ov')closePayment(null)};
+ $('pay-confirm').onclick=()=>{
+  const paid=+$('pay-paid').value||0,customer=$('pay-customer').value.trim();
+  if(method==='efectivo'&&paid<total){
+   $('pay-err').textContent='⚠️ Falta '+money(total-paid)+' para completar la cuenta.';return}
+  if(method==='fiado'&&!customer){
+   $('pay-err').textContent='⚠️ Escribe el nombre del cliente del fiado.';
+   $('pay-customer').focus();return}
+  closePayment({method,customer:method==='fiado'?customer:'',
+   paidWith:method==='efectivo'?paid:null,
+   change:method==='efectivo'?paid-total:null});};
+ $('pay-ov').classList.remove('hide');$('pay-ov').scrollTop=0;refresh();
+ setTimeout(()=>$('pay-paid').focus(),50);
+});}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&payResolve&&$('sale-receipt-ov').classList.contains('hide'))
+  closePayment(null)});
 async function loadData(){
  const {data:{user}}=await sb.auth.getUser();
  if(!user){$('auth').classList.remove('hide');return}
@@ -416,24 +532,44 @@ function renderSaleList(){
  ${money(p.sale_price)} · ${stockBadge(p)}</div>
  <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">1</b>
  <button class="sec" onclick="chg('${p.id}',1)">+</button>
- <button ${p.stock===0?'disabled':''} onclick="sell('${p.id}')">Vender</button></div></div>`).join('')
+ <button class="sec" ${p.stock===0?'disabled':''} onclick="viewQuickBill('${p.id}')">🧾 Ver cuenta</button>
+ <button ${p.stock===0?'disabled':''} onclick="sell('${p.id}')">💵 Cobrar</button></div></div>`).join('')
  ||'<p class="mut">Crea el primer producto en Productos.</p>';
 }
-window.chg=(id,d)=>{const e=$('q-'+id);e.textContent=Math.max(1,+e.textContent+d)};
+window.chg=(id,d)=>{const e=$('q-'+id),p=products.find(x=>x.id===id);
+ e.textContent=Math.min(p?p.stock:1,Math.max(1,+e.textContent+d))};
+function quickReceipt(id,pending=false){
+ const p=products.find(x=>x.id===id);if(!p)return null;
+ const qty=+$('q-'+id).textContent||1;
+ return {id:'venta-rapida-'+id,fecha:new Date().toISOString(),mesa:'Venta rápida',
+  cliente:'',atendio:me.id,method:pending?null:'efectivo',pending,
+  total:qty*+p.sale_price,
+  items:[{productId:p.id,name:p.name+(p.presentation?' '+p.presentation:''),
+   qty,unit:+p.sale_price,total:qty*+p.sale_price}]};
+}
+window.viewQuickBill=id=>{
+ const bill=quickReceipt(id,true);if(!bill)return;
+ bill.onPay=()=>sell(id);
+ openSaleReceipt(bill)};
 window.sell=async id=>{
- const qty=+$('q-'+id).textContent,method=$('sale-method').value;
- const p=products.find(x=>x.id===id);
- const {data,error}=await sb.rpc('inv_register_sale',{p_product:id,p_qty:qty,p_method:method,p_customer:$('sale-customer').value});
+ const p=products.find(x=>x.id===id);if(!p)return;
+ const bill=quickReceipt(id,true),qty=bill.items[0].qty,total=bill.total;
+ const pay=await openPayment({title:'venta rápida',total,
+  detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)).join('\n'),
+  onViewBill:()=>openSaleReceipt({...bill,onPay:null})});
+ if(!pay)return;
+ const {data,error}=await sb.rpc('inv_register_sale',
+  {p_product:id,p_qty:qty,p_method:pay.method,p_customer:pay.customer});
  if(error)return toast('⚠️ '+error.message);
- toast('✅ Venta registrada');
- const cust=$('sale-customer').value;$('sale-customer').value='';
- if(method==='qr'&&data&&data.id)
-  await askReceipt({saleId:data.id,label:p?p.name:'Venta',total:data.total});
+ toast('✅ Venta registrada'+(pay.change!==null?' · devuelto '+money(pay.change):''));
+ if(pay.method==='qr'&&data&&data.id)
+  await askReceipt({saleId:data.id,label:p.name,total:data.total});
  await load();
- if(data&&data.id)openSaleReceipt(receiptFromSaleRow(data,p,cust));
- else if(p)openSaleReceipt({id:'venta-'+Date.now(),fecha:new Date().toISOString(),mesa:'Venta rápida',
-  cliente:cust,atendio:me.id,method,total:qty*+p.sale_price,
-  items:[{productId:p.id,name:p.name+(p.presentation?' '+p.presentation:''),qty,unit:+p.sale_price,total:qty*+p.sale_price}]});
+ const receipt=data&&data.id?receiptFromSaleRow(data,p,pay.customer)
+  :{...bill,id:'venta-'+Date.now(),fecha:new Date().toISOString(),pending:false,
+    cliente:pay.customer,method:pay.method};
+ receipt.paidWith=pay.paidWith;receipt.change=pay.change;
+ openSaleReceipt(receipt);
 };
 function renderProducts(){
  $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b>
@@ -721,7 +857,8 @@ function renderMesas(){
   <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa (admin)</button></div>`:''}
   <div class="row"><button class="sec" onclick="mesaNote('${m.id}')">📝 Nota</button>
   <button class="sec" onclick="shareMesa('${m.id}')" ${items.length?'':'disabled'}>📤 Compartir cuenta</button></div>
-  <div class="row"><button class="sec" onclick="showQr(${mesaTotal(m.id)},'${m.id}')" ${items.length?'':'disabled'}>📷 Mostrar QR de pago</button></div>
+  <div class="row"><button class="sec" onclick="viewMesaBill('${m.id}')" ${items.length?'':'disabled'}>🧾 Ver cuenta</button>
+  <button class="sec" onclick="showQr(${mesaTotal(m.id)},'${m.id}')" ${items.length?'':'disabled'}>📷 Mostrar QR de pago</button></div>
   <button style="width:100%" onclick="closeMesa('${m.id}')" ${items.length?'':'disabled'}>💵 Cobrar mesa · ${money(mesaTotal(m.id))}</button></div>`}).join('')
   ||'<p class="mut">No hay mesas abiertas.</p>';
  const closed=mesas.filter(m=>m.estado==='cerrada'&&(partner()||m.closed_by===me.id||m.created_by===me.id)).slice(0,15);
@@ -788,30 +925,32 @@ window.shareMesa=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)retur
  if(v.act==='WhatsApp'){window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank');return}
  try{await navigator.clipboard.writeText(text);toast('✅ Cuenta copiada, pégala donde quieras')}
  catch(e){toast('⚠️ No se pudo copiar; usa WhatsApp')}};
+function mesaBill(m,pending=false){
+ const items=mesaItems.filter(i=>i.mesa_id===m.id);
+ return {id:m.id,fecha:new Date().toISOString(),mesa:m.nombre,cliente:'',
+  atendio:me.id,method:pending?null:m.payment_method,pending,total:mesaTotal(m.id),
+  items:items.map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,
+   unit:+i.unit_price,total:i.qty*+i.unit_price}))};
+}
+window.viewMesaBill=mesaId=>{
+ const m=mesas.find(x=>x.id===mesaId);if(!m)return;
+ const bill=mesaBill(m,true);bill.onPay=()=>closeMesa(mesaId);
+ openSaleReceipt(bill)};
 window.closeMesa=async mesaId=>{
  const m=mesas.find(x=>x.id===mesaId);if(!m)return;
- const items=mesaItems.filter(i=>i.mesa_id===mesaId);
- const v=await openModal({title:'Cobrar '+m.nombre,saveLabel:'Cobrar '+money(mesaTotal(mesaId)),
-  desc:items.map(i=>i.product_name+' ×'+i.qty+' = '+money(i.qty*+i.unit_price)).join(' · '),
-  fields:[{name:'method',label:'Método de pago',value:'efectivo',
-   options:METHODS},
-  {name:'paga',label:'¿Con cuánto paga? (solo efectivo, para el vuelto)',type:'number',min:'0'},
-  {name:'cust',label:'Cliente (solo si es fiado)'}]});
- if(!v)return;
- if(v.method==='fiado'&&!v.cust)return toast('⚠️ Escribe el nombre del cliente del fiado');
- const total=mesaTotal(mesaId),paga=+v.paga||0;
- if(v.method==='efectivo'&&paga>0){
-  if(paga<total)return toast('⚠️ Falta dinero: la cuenta es '+money(total));
-  const ok=await openModal({title:'Vuelto',saveLabel:'Cobrar '+money(total),
-   desc:`Paga con ${money(paga)} · cuenta ${money(total)} · vuelto ${money(paga-total)}`});
-  if(!ok)return;}
- const snap={id:m.id,fecha:new Date().toISOString(),mesa:m.nombre,cliente:v.cust||'',
-  atendio:me.id,method:v.method,total,
-  items:items.map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}))};
- const {error}=await sb.rpc('inv_close_mesa',{p_mesa:mesaId,p_method:v.method,p_customer:v.cust});
+ const bill=mesaBill(m,true),total=bill.total;
+ const pay=await openPayment({title:m.nombre,total,
+  detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)).join('\n'),
+  onViewBill:()=>openSaleReceipt({...bill,onPay:null})});
+ if(!pay)return;
+ const snap={...bill,fecha:new Date().toISOString(),pending:false,
+  cliente:pay.customer,method:pay.method,paidWith:pay.paidWith,change:pay.change};
+ const {error}=await sb.rpc('inv_close_mesa',
+  {p_mesa:mesaId,p_method:pay.method,p_customer:pay.customer});
  if(error)return toast('⚠️ '+error.message);
- toast('✅ Mesa cobrada: '+money(total));
- if(v.method==='qr')await askReceipt({mesaId,label:m.nombre,total});
+ toast('✅ Mesa cobrada: '+money(total)+
+  (pay.change!==null?' · devuelto '+money(pay.change):''));
+ if(pay.method==='qr')await askReceipt({mesaId,label:m.nombre,total});
  await load();
  openSaleReceipt(snap)};
 
@@ -1263,14 +1402,19 @@ function pickReceiptMsg(exclude){
  return msg}
 function receiptText(r,msg){
  const biz=(settings&&settings.business_name)||'Disco Bar El Parche';
- return ['👑 '+biz,'Diagonal al cementerio municipal · Tumaco','🧾 Recibo de venta '+receiptFolio(r),
+ return ['👑 '+biz,'Diagonal al cementerio municipal · Tumaco',
+  (r.pending?'🧾 CUENTA / POR PAGAR ':'🧾 Recibo de venta ')+receiptFolio(r),
   'Fecha y hora: '+fmtDate(r.fecha),
   (r.mesa?'Mesa: '+r.mesa:''),
   (r.cliente?'Cliente: '+r.cliente:''),
   'Atendió: '+who(r.atendio),'',
   ...r.items.map(i=>`${i.name} ×${i.qty} · ${money(i.unit)} c/u = ${money(i.total)}`),'',
-  'TOTAL: '+money(r.total),'Método de pago: '+methodLabel(r.method),'',
-  '¡Gracias por tu visita!',msg,
+  'TOTAL'+(r.pending?' A PAGAR':'')+': '+money(r.total),
+  (r.pending?'Estado: POR PAGAR':'Método de pago: '+methodLabel(r.method)),
+  (r.paidWith!==null&&r.paidWith!==undefined?'Cliente pagó con: '+money(r.paidWith):''),
+  (r.change!==null&&r.change!==undefined?'Devuelto: '+money(r.change):''),'',
+  (r.pending?'Revisa tu cuenta con calma. Cuando estés listo, te cobramos. 💵'
+   :'¡Gracias por tu visita!'),msg,
   'Disfruta con responsabilidad. Prohibida la venta de licor a menores de edad.']
   .filter(x=>x!=='').join('\n')}
 function wrapCanvas(ctx,text,maxWidth){
@@ -1292,7 +1436,13 @@ function drawSaleReceipt(r,msg,imgs={}){
  const metaRows=[['Consecutivo',receiptFolio(r)],['Fecha y hora',fmtDate(r.fecha)]];
  if(r.mesa)metaRows.push(['Mesa',r.mesa]);
  if(r.cliente)metaRows.push(['Cliente',r.cliente]);
- metaRows.push(['Atendió',who(r.atendio)],['Método de pago',methodLabel(r.method)]);
+ metaRows.push(['Atendió',who(r.atendio)]);
+ if(r.pending)metaRows.push(['Estado','POR PAGAR']);
+ else metaRows.push(['Método de pago',methodLabel(r.method)]);
+ if(r.paidWith!==null&&r.paidWith!==undefined)
+  metaRows.push(['Cliente pagó con',money(r.paidWith)]);
+ if(r.change!==null&&r.change!==undefined)
+  metaRows.push(['Devuelto',money(r.change)]);
  const itemsH=itemLines.reduce((a,l)=>a+Math.max(58,l.length*46+14),0);
  const H=560+metaRows.length*54+120+itemsH+230+msgLines.length*52+190;
  const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -1315,13 +1465,13 @@ function drawSaleReceipt(r,msg,imgs={}){
  let y=252+Math.min(2,wrapCanvas(x,biz,inner).length)*72;
  x.fillStyle='#d7dcf5';x.font='600 37px system-ui,Segoe UI,Roboto,sans-serif';
  x.fillText('Diagonal al cementerio municipal · Tumaco',W/2,y+8);y+=58;
- // Pastilla RECIBO DE VENTA
- const pillW=430,pillX=(W-pillW)/2;
+ // Pastilla RECIBO DE VENTA o CUENTA / POR PAGAR
+ const pillW=r.pending?560:430,pillX=(W-pillW)/2;
  const pg=x.createLinearGradient(pillX,0,pillX+pillW,0);
  pg.addColorStop(0,'#1463ff');pg.addColorStop(.6,'#8b3dff');pg.addColorStop(1,'#c93bff');
  x.fillStyle=pg;x.beginPath();if(x.roundRect)x.roundRect(pillX,y,pillW,64,32);else x.rect(pillX,y,pillW,64);x.fill();
  x.fillStyle='#fff';x.font='900 36px system-ui,Segoe UI,Roboto,sans-serif';
- x.fillText('🧾 RECIBO DE VENTA',W/2,y+44);y+=104;
+ x.fillText(r.pending?'🧾 CUENTA / POR PAGAR':'🧾 RECIBO DE VENTA',W/2,y+44);y+=104;
  const line=(yy,col='#ffc21f')=>{x.strokeStyle=col;x.lineWidth=3;x.setLineDash([14,10]);
   x.beginPath();x.moveTo(pad,yy);x.lineTo(W-pad,yy);x.stroke();x.setLineDash([])};
  line(y);y+=58;
@@ -1367,7 +1517,7 @@ function drawSaleReceipt(r,msg,imgs={}){
  x.shadowColor='#ffc21f';x.shadowBlur=26;x.fillText(money(r.total),W/2,y+52);x.shadowBlur=0;
  y+=112;
  x.fillStyle='#ffffff';x.font='900 46px system-ui,Segoe UI,Roboto,sans-serif';
- x.fillText('¡Gracias por tu visita! 🎉',W/2,y);y+=66;
+ x.fillText(r.pending?'Revisa tu cuenta con calma 💵':'¡Gracias por tu visita! 🎉',W/2,y);y+=66;
  x.fillStyle='#ffdf7e';x.font='italic 600 40px system-ui,Segoe UI,Roboto,sans-serif';
  msgLines.forEach(l=>{x.fillText(l,W/2,y);y+=52});
  y+=22;
@@ -1391,6 +1541,11 @@ async function refreshSaleReceiptImg(){
 function openSaleReceipt(r){
  if(!r||!r.items||!r.items.length)return toast('⚠️ Este recibo no tiene productos');
  currentSaleReceipt=r;currentReceiptMsg=pickReceiptMsg('');
+ $('sale-receipt-title').textContent=r.pending?'🧾 Cuenta / por pagar':'🧾 Recibo de venta';
+ $('sale-receipt-img').alt=(r.pending?'Cuenta por pagar':'Recibo de venta')+
+  ' de Disco Bar El Parche';
+ $('sale-receipt-pay').classList.toggle('hide',!(r.pending&&r.onPay));
+ $('sale-receipt-close').textContent=r.pending?'Volver':'Cerrar';
  refreshSaleReceiptImg();
  $('sale-receipt-ov').classList.remove('hide');
  $('sale-receipt-ov').scrollTop=0}
@@ -1401,23 +1556,27 @@ function receiptBlob(){return new Promise(resolve=>{
 $('sale-receipt-msg').onclick=()=>{
  currentReceiptMsg=pickReceiptMsg(currentReceiptMsg);refreshSaleReceiptImg()};
 $('sale-receipt-close').onclick=()=>$('sale-receipt-ov').classList.add('hide');
+$('sale-receipt-pay').onclick=()=>{
+ const next=currentSaleReceipt&&currentSaleReceipt.onPay;
+ $('sale-receipt-ov').classList.add('hide');
+ if(next)next()};
 $('sale-receipt-ov').onclick=e=>{if(e.target.id==='sale-receipt-ov')$('sale-receipt-ov').classList.add('hide')};
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')$('sale-receipt-ov').classList.add('hide')});
 $('sale-receipt-download').onclick=async()=>{
  const blob=await receiptBlob();if(!blob)return;
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
- a.download='recibo-'+receiptFolio(currentSaleReceipt)+'.png';a.click();
+ a.download=(currentSaleReceipt.pending?'cuenta-por-pagar-':'recibo-')+receiptFolio(currentSaleReceipt)+'.png';a.click();
  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
- toast('✅ Imagen del recibo descargada')};
+ toast(currentSaleReceipt.pending?'✅ Imagen de la cuenta descargada':'✅ Imagen del recibo descargada')};
 $('sale-receipt-share').onclick=async()=>{
  const blob=await receiptBlob();if(!blob)return;
- const file=new File([blob],'recibo-'+receiptFolio(currentSaleReceipt)+'.png',{type:'image/png'});
+ const file=new File([blob],(currentSaleReceipt.pending?'cuenta-por-pagar-':'recibo-')+receiptFolio(currentSaleReceipt)+'.png',{type:'image/png'});
  const text=receiptText(currentSaleReceipt,currentReceiptMsg);
  try{
   if(navigator.canShare&&navigator.canShare({files:[file]})){
-   await navigator.share({files:[file],title:'Recibo · Disco Bar El Parche',text});return}
-  if(navigator.share){await navigator.share({title:'Recibo · Disco Bar El Parche',text});return}
+   await navigator.share({files:[file],title:(currentSaleReceipt.pending?'Cuenta por pagar':'Recibo')+' · Disco Bar El Parche',text});return}
+  if(navigator.share){await navigator.share({title:(currentSaleReceipt.pending?'Cuenta por pagar':'Recibo')+' · Disco Bar El Parche',text});return}
   throw new Error('sin compartir');
  }catch(e){
   if(e&&e.name==='AbortError')return;
@@ -1430,7 +1589,7 @@ $('sale-receipt-whatsapp').onclick=()=>{
 $('sale-receipt-copy').onclick=async()=>{
  if(!currentSaleReceipt)return;
  try{await navigator.clipboard.writeText(receiptText(currentSaleReceipt,currentReceiptMsg));
-  toast('✅ Recibo copiado, pégalo donde quieras')}
+  toast(currentSaleReceipt.pending?'✅ Cuenta copiada, pégala donde quieras':'✅ Recibo copiado, pégalo donde quieras')}
  catch(e){toast('⚠️ No se pudo copiar; usa WhatsApp')}};
 $('sale-receipt-print').onclick=()=>{
  if(!currentSaleReceipt||!currentSaleReceipt.canvas)return;
