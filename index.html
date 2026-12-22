@@ -150,6 +150,12 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
    <button id="exp-add">Guardar gasto</button>
    <p class="mut">Con los gastos registrados, la ganancia neta y el punto de equilibrio son reales.</p></div>
   <div class="card"><h2>Gastos registrados</h2><div id="exp-list"></div></div>
+  <div class="card hide" id="clean-card"><h2>🧹 Limpiar ventas de prueba</h2>
+   <p class="mut">Borra todas las ventas, mesas abiertas y cerradas, fotos de recibos,
+   cierres de caja y movimientos de venta/mesa, devolviendo al stock las unidades
+   vendidas y las de mesas abiertas. <b>No toca</b> productos, entradas de mercancía,
+   usuarios, gastos ni el QR de pago. Solo el administrador, con confirmación.</p>
+   <button class="danger" id="clean-test-sales">🧹 Limpiar ventas de prueba</button></div>
  </section>
 
  <section data-view="usuarios" class="hide"><h2>Usuarios y roles (admin)</h2>
@@ -196,7 +202,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
 const sb=window.supabase.createClient(APP_CONFIG.SUPABASE_URL,APP_CONFIG.SUPABASE_ANON_KEY);
 let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[],closures=[],mesas=[],mesaItems=[],receipts=[],expenses=[],settings=null;
-let finPeriod='mes';
+let finPeriod='mes',currentView='panel';
 const METHODS=['efectivo','nequi','transferencia','qr','fiado'];
 const methodLabel=m=>({efectivo:'Efectivo',nequi:'Nequi',transferencia:'Transferencia',qr:'QR',fiado:'Fiado'}[m]||m);
 const partner=()=>me&&['admin','socio'].includes(me.role);
@@ -238,7 +244,7 @@ function openModal(o){return new Promise(resolve=>{
  $('modal-ov').onclick=e=>{if(e.target.id==='modal-ov')closeModal(null)};
 });}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalResolve)closeModal(null)});
-async function load(){
+async function loadData(){
  const {data:{user}}=await sb.auth.getUser();
  if(!user){$('auth').classList.remove('hide');return}
  const {data:prof}=await sb.rpc('inv_ensure_profile');
@@ -252,7 +258,7 @@ async function load(){
  const vend=me.role==='vendedora';
  ['nav-panel','nav-productos','nav-entradas'].forEach(id=>$(id).classList.toggle('hide',vend));
  $('mov-wrap').classList.toggle('hide',vend);
- if(vend)goView('vender');
+ if(vend&&!['vender','historial'].includes(currentView))goView('vender',false);
  document.querySelectorAll('.partner').forEach(e=>e.classList.toggle('hide',!partner()));
  const [st,pr,sa,pu,mo,pf,iv,cl,ms,mi,rc,ex]=await Promise.all([
   sb.from('inv_settings').select('*').eq('id',1).single(),
@@ -273,6 +279,10 @@ async function load(){
  products=pr.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];closures=cl.data||[];mesas=ms.data||[];mesaItems=mi.data||[];receipts=rc.data||[];expenses=ex.data||[];
  render();
 }
+let loadPromise=null,loadAgain=false;
+async function load(){if(loadPromise){loadAgain=true;return loadPromise}
+ loadPromise=(async()=>{do{loadAgain=false;await loadData()}while(loadAgain)})();
+ try{await loadPromise}finally{loadPromise=null}}
 function period(days){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-days+1);
  return sales.filter(s=>s.status==='activa'&&new Date(s.created_at)>=d)}
 function render(){
@@ -361,7 +371,7 @@ window.sell=async id=>{
  toast('✅ Venta registrada');$('sale-customer').value='';
  if(method==='qr'&&data&&data.id)
   await askReceipt({saleId:data.id,label:p?p.name:'Venta',total:data.total});
- load();
+ await load();
 };
 function renderProducts(){
  $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div><b>${p.name}</b>
@@ -380,7 +390,7 @@ window.adjust=async id=>{const p=products.find(x=>x.id===id);
   {name:'reason',label:'Motivo del ajuste',required:true}]});
  if(!v)return;
  const {error}=await sb.rpc('inv_adjust_stock',{p_product:id,p_delta:+v.delta,p_reason:v.reason});
- toast(error?'⚠️ '+error.message:'✅ Ajuste guardado');load()};
+ toast(error?'⚠️ '+error.message:'✅ Ajuste guardado');await load()};
 window.editProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return;
  const v=await openModal({title:'Editar producto',desc:`Stock actual: ${p.stock} uds`,
   fields:[{name:'name',label:'Nombre del producto',value:p.name,required:true},
@@ -390,14 +400,14 @@ window.editProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return;
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_update_product',{p_product:id,p_name:v.name,p_presentation:v.pres,
   p_sale_price:+v.price,p_min_stock:+v.min});
- toast(error?'⚠️ '+error.message:'✅ Producto actualizado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Producto actualizado');if(!error)await load()};
 window.deleteProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return;
  const v=await openModal({title:'Eliminar producto',danger:true,saveLabel:'Eliminar',
   desc:`¿Eliminar «${p.name} ${p.presentation||''}» (stock ${p.stock})? Si ya tiene ventas o compras, se desactivará para no romper el historial.`});
  if(!v)return;
  const {data,error}=await sb.rpc('inv_admin_delete_product',{p_product:id});
  toast(error?'⚠️ '+error.message:(data==='desactivado'?'✅ Producto desactivado (tenía historial)':'✅ Producto eliminado'));
- if(!error)load()};
+ if(!error)await load()};
 function buyPreview(){const b=+$('buy-boxes').value||0,u=+$('buy-upb').value||0,c=+$('buy-cost').value||0;
  const units=Math.round(b*u),unit=units?c/units:0;
  $('buy-preview').textContent=units?`Entran ${units} unidades al stock · costo por unidad ${money(unit)}`:'';
@@ -423,7 +433,7 @@ async function applyPrice(price){const p=products.find(x=>x.id===$('buy-prod').v
  const {error}=await sb.rpc('inv_admin_update_product',{p_product:p.id,p_name:p.name,
   p_presentation:p.presentation||'',p_sale_price:price,p_min_stock:p.min_stock});
  toast(error?'⚠️ '+error.message:`✅ Precio de ${p.name} actualizado a ${money(price)}`);
- if(!error)load()}
+ if(!error)await load()}
 window.useSuggested=price=>applyPrice(price);
 window.useMyPrice=()=>{const inp=document.getElementById('my-price');if(!inp)return;
  const price=+inp.value;
@@ -463,14 +473,14 @@ window.editPurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)return
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_update_purchase',{p_purchase:id,p_boxes:+v.boxes,
   p_units_per_box:+v.upb,p_total_cost:+v.cost,p_supplier:v.sup,p_note:p.note||''});
- toast(error?'⚠️ '+error.message:'✅ Entrada corregida y stock ajustado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Entrada corregida y stock ajustado');if(!error)await load()};
 window.deletePurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)return;
  const pr=products.find(x=>x.id===p.product_id);
  const v=await openModal({title:'Eliminar entrada',danger:true,saveLabel:'Eliminar',
   desc:`¿Eliminar la entrada de ${pr?pr.name:'producto'} (${p.total_units} uds, ${money(p.total_cost)})? El stock bajará ${p.total_units} unidades.`});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_purchase',{p_purchase:id});
- toast(error?'⚠️ '+error.message:'✅ Entrada eliminada y stock corregido');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Entrada eliminada y stock corregido');if(!error)await load()};
 function renderHistory(){
  $('sales-list').innerHTML='<table><tr><th>Fecha y hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
   sales.slice(0,60).map(s=>`<tr><td>${fmtDate(s.created_at)}
@@ -495,13 +505,13 @@ window.editSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_update_sale',{p_sale:id,p_qty:+v.qty,p_unit_price:+v.price,
   p_method:v.method,p_customer:v.cust});
- toast(error?'⚠️ '+error.message:'✅ Venta corregida y stock ajustado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Venta corregida y stock ajustado');if(!error)await load()};
 window.deleteSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
  const v=await openModal({title:'Eliminar venta',danger:true,saveLabel:'Eliminar',
   desc:`¿Eliminar la venta de ${s.product_name} ×${s.qty} (${money(s.total)})?${s.status==='activa'?' El stock subirá '+s.qty+' unidades.':''}`});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_sale',{p_sale:id});
- toast(error?'⚠️ '+error.message:'✅ Venta eliminada');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Venta eliminada');if(!error)await load()};
 function renderClosures(){
  $('closures-list').innerHTML=closures.map(c=>`<div class="prod"><span>${c.closure_date}<br>
  <span class="mut">${meta(c.created_at,c.created_by)}</span><br>
@@ -521,20 +531,20 @@ window.editClosure=async id=>{const c=closures.find(x=>x.id===id);if(!c)return;
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_update_closure',{p_closure:id,p_efectivo:+v.ef,p_nequi:+v.nq,
   p_transferencia:+v.tr,p_fiado:+v.fi,p_qr:+v.qr});
- toast(error?'⚠️ '+error.message:'✅ Cierre corregido');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Cierre corregido');if(!error)await load()};
 window.deleteClosure=async id=>{const c=closures.find(x=>x.id===id);if(!c)return;
  const v=await openModal({title:'Eliminar cierre de caja',danger:true,saveLabel:'Eliminar',
   desc:`¿Eliminar el cierre del ${c.closure_date} (${money(c.total)})?`});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_closure',{p_closure:id});
- toast(error?'⚠️ '+error.message:'✅ Cierre eliminado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Cierre eliminado');if(!error)await load()};
 window.voidSale=async id=>{const s=sales.find(x=>x.id===id);
  const v=await openModal({title:'Anular venta',saveLabel:'Anular venta',
   desc:s?`${s.product_name} ×${s.qty} (${money(s.total)}) · el stock se devuelve`:'',
   fields:[{name:'reason',label:'Motivo de la anulación',required:true}]});
  if(!v)return;
  const {error}=await sb.rpc('inv_void_sale',{p_sale:id,p_reason:v.reason});
- toast(error?'⚠️ '+error.message:'✅ Venta anulada, stock devuelto');load()};
+ toast(error?'⚠️ '+error.message:'✅ Venta anulada, stock devuelto');await load()};
 function renderQrAdmin(){
  const box=$('qr-admin');if(!box)return;
  box.innerHTML=settings&&settings.qr_image
@@ -559,41 +569,42 @@ window.deleteInvite=async email=>{
   desc:`¿Quitar la autorización de ${email}? Ya no podrá registrarse con ese rol.`});
  if(!v)return;
  const {error}=await sb.from('inv_invites').delete().eq('email',email);
- toast(error?'⚠️ '+error.message:'✅ Autorización eliminada');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Autorización eliminada');if(!error)await load()};
 window.setRole=async(id,role)=>{const {error}=await sb.from('inv_profiles').update({role}).eq('id',id);
- toast(error?'⚠️ '+error.message:'✅ Rol actualizado');load()};
+ toast(error?'⚠️ '+error.message:'✅ Rol actualizado');await load()};
 window.toggleActive=async(id,active)=>{const {error}=await sb.from('inv_profiles').update({active}).eq('id',id);
- toast(error?'⚠️ '+error.message:'✅ Usuario actualizado');load()};
+ toast(error?'⚠️ '+error.message:'✅ Usuario actualizado');await load()};
 
-function goView(view){
+function goView(view,refresh=true){currentView=view;
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.go===view));
- document.querySelectorAll('[data-view]').forEach(v=>v.classList.toggle('hide',v.dataset.view!==view));}
+ document.querySelectorAll('[data-view]').forEach(v=>v.classList.toggle('hide',v.dataset.view!==view));
+ if(refresh&&me)load()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>goView(b.dataset.go));
 $('sale-search').addEventListener('input',renderSaleList);
 $('login').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('a-email').value,password:$('a-pass').value});
- $('a-err').textContent=error?error.message:'';if(!error)load()};
+ $('a-err').textContent=error?error.message:'';if(!error)await load()};
 $('signup').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('a-email').value,password:$('a-pass').value,
  options:{data:{full_name:$('a-name').value,app:'inventario'}}});
  $('a-err').textContent=error?error.message:(data.session?'':'Cuenta creada: revisa tu correo para confirmar y luego entra.');
- if(data.session)load()};
+ if(data.session)await load()};
 $('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
 $('p-add').onclick=async()=>{const {error}=await sb.from('inv_products').insert({name:$('p-name').value.trim(),
  presentation:$('p-pres').value.trim(),sale_price:+$('p-price').value,min_stock:+$('p-min').value||0,created_by:me.id});
- toast(error?'⚠️ '+error.message:'✅ Producto creado');if(!error){$('p-name').value='';load()}};
+ toast(error?'⚠️ '+error.message:'✅ Producto creado');if(!error){$('p-name').value='';await load()}};
 $('buy-add').onclick=async()=>{const {error}=await sb.rpc('inv_register_purchase',{p_product:$('buy-prod').value,
  p_boxes:+$('buy-boxes').value,p_units_per_box:+$('buy-upb').value,p_total_cost:+$('buy-cost').value,
  p_supplier:$('buy-note').value,p_note:''});
- toast(error?'⚠️ '+error.message:'✅ Mercancía ingresada al stock');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Mercancía ingresada al stock');if(!error)await load()};
 $('inv-add').onclick=async()=>{const {error}=await sb.from('inv_invites').upsert({email:$('inv-email').value.trim().toLowerCase(),
  role:$('inv-role').value,invited_by:me.id});
- toast(error?'⚠️ '+error.message:'✅ Correo autorizado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Correo autorizado');if(!error)await load()};
 $('biz-save').onclick=async()=>{const {error}=await sb.from('inv_settings').update({business_name:$('biz-name').value}).eq('id',1);
- toast(error?'⚠️ '+error.message:'✅ Nombre guardado');load()};
+ toast(error?'⚠️ '+error.message:'✅ Nombre guardado');await load()};
 $('close-cash').onclick=async()=>{const today=period(1),m=x=>today.filter(s=>s.payment_method===x).reduce((a,s)=>a+ +s.total,0);
  const row={closure_date:new Date().toISOString().slice(0,10),efectivo:m('efectivo'),nequi:m('nequi'),
  transferencia:m('transferencia'),qr:m('qr'),fiado:m('fiado'),total:today.reduce((a,s)=>a+ +s.total,0),created_by:me.id};
  const {error}=await sb.from('inv_cash_closures').upsert(row,{onConflict:'closure_date'});
- toast(error?'⚠️ '+error.message:'✅ Caja cerrada: '+money(row.total));if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Caja cerrada: '+money(row.total));if(!error)await load()};
 $('csv').onclick=()=>{const rows=[['fecha','registrado_por','producto','cantidad','precio','total','metodo','cliente','estado'],
  ...sales.map(s=>[fmtDate(s.created_at),who(s.created_by),s.product_name,s.qty,s.unit_price,s.total,s.payment_method,s.customer,s.status])];
  const blob=new Blob([rows.map(r=>r.map(x=>`"${String(x??'').replaceAll('"','""')}"`).join(',')).join('\n')],{type:'text/csv'});
@@ -641,19 +652,19 @@ $('mesa-open').onclick=async()=>{
  if(!nombre)return toast('⚠️ Escribe el número o nombre de la mesa');
  const {error}=await sb.rpc('inv_open_mesa',{p_nombre:nombre});
  toast(error?'⚠️ '+error.message:'✅ Mesa abierta: '+nombre);
- if(!error){$('mesa-name').value='';load()}};
+ if(!error){$('mesa-name').value='';await load()}};
 window.addMesaItem=async mesaId=>{
  const prod=$('mp-'+mesaId).value,qty=+$('mq-'+mesaId).value||0;
  if(!prod||qty<=0)return toast('⚠️ Elige producto y cantidad');
  const {error}=await sb.rpc('inv_add_mesa_item',{p_mesa:mesaId,p_product:prod,p_qty:qty});
- toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');if(!error)await load()};
 window.removeMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
  const v=await openModal({title:'Quitar de la mesa',danger:true,saveLabel:'Quitar',
   desc:`¿Quitar ${i.product_name} ×${i.qty} (${money(i.qty*+i.unit_price)})? El stock se devuelve.`});
  if(!v)return;
  const {error}=await sb.rpc('inv_remove_mesa_item',{p_item:itemId});
- toast(error?'⚠️ '+error.message:'✅ Quitado, stock devuelto');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Quitado, stock devuelto');if(!error)await load()};
 window.filterMesaProducts=(mesaId,q)=>{const sel=$('mp-'+mesaId);if(!sel)return;
  const cur=sel.value;q=q.toLowerCase();
  sel.innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>
@@ -664,7 +675,7 @@ window.mesaNote=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return
   fields:[{name:'note',label:'Nota (déjala vacía para borrarla)',value:m.note||''}]});
  if(!v)return;
  const {error}=await sb.rpc('inv_set_mesa_note',{p_mesa:mesaId,p_note:v.note});
- toast(error?'⚠️ '+error.message:'✅ Nota guardada');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Nota guardada');if(!error)await load()};
 window.repeatRound=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
  const items=mesaItems.filter(i=>i.mesa_id===mesaId);
  const v=await openModal({title:'Repetir ronda · '+m.nombre,saveLabel:'Repetir ronda',
@@ -672,7 +683,7 @@ window.repeatRound=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)ret
    ' ('+money(mesaTotal(mesaId))+'). El stock se descuenta.'});
  if(!v)return;
  const {error}=await sb.rpc('inv_repeat_mesa_round',{p_mesa:mesaId});
- toast(error?'⚠️ '+error.message:'✅ Ronda repetida');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Ronda repetida');if(!error)await load()};
 function mesaText(m){const items=mesaItems.filter(i=>i.mesa_id===m.id);
  return `👑 Disco Bar El Parche — ${m.nombre}\n`+
   items.map(i=>`${i.product_name} ×${i.qty} = ${money(i.qty*+i.unit_price)}`).join('\n')+
@@ -707,7 +718,7 @@ window.closeMesa=async mesaId=>{
  if(error)return toast('⚠️ '+error.message);
  toast('✅ Mesa cobrada: '+money(total));
  if(v.method==='qr')await askReceipt({mesaId,label:m.nombre,total});
- load()};
+ await load()};
 
 window.editMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
@@ -724,7 +735,7 @@ window.editMesaItem=async itemId=>{
  if(+v.qty!==i.qty){
   const {error}=await sb.rpc('inv_update_mesa_item_qty',{p_item:itemId,p_qty:+v.qty});
   if(error)return toast('⚠️ '+error.message);}
- toast('✅ Mesa corregida');load()};
+ toast('✅ Mesa corregida');await load()};
 window.adminEditMesa=async mesaId=>{
  const m=mesas.find(x=>x.id===mesaId);if(!m||!admin())return;
  const v=await openModal({title:'Editar mesa (admin)',saveLabel:'Guardar',
@@ -733,7 +744,7 @@ window.adminEditMesa=async mesaId=>{
   {name:'nota',label:'Nota',value:m.note||''}]});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_update_mesa',{p_mesa:mesaId,p_nombre:v.nombre,p_nota:v.nota});
- toast(error?'⚠️ '+error.message:'✅ Mesa actualizada');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Mesa actualizada');if(!error)await load()};
 window.adminDeleteMesa=async mesaId=>{
  const m=mesas.find(x=>x.id===mesaId);if(!m||!admin())return;
  const items=mesaItems.filter(i=>i.mesa_id===mesaId);
@@ -746,7 +757,7 @@ window.adminDeleteMesa=async mesaId=>{
     :'Se borran sus ventas asociadas y el stock vendido se devuelve. Queda registro de quién la eliminó.')});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_mesa',{p_mesa:mesaId});
- toast(error?'⚠️ '+error.message:'✅ Mesa eliminada, stock corregido');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Mesa eliminada, stock corregido');if(!error)await load()};
 
 // --- Finanzas (solo administrador) -------------------------------------------
 const EXP_CATS={arriendo:'Arriendo',nomina:'Nómina',servicios:'Servicios',otros:'Otros'};
@@ -762,6 +773,7 @@ function avgCosts(){const c={};
  const out={};Object.entries(c).forEach(([id,v])=>out[id]=v.units?v.cost/v.units:0);
  return out}
 function renderFinanzas(){
+ $('clean-card').classList.toggle('hide',!admin());
  if(!admin())return;
  const periods=[['hoy','Hoy'],['semana','Semana'],['mes','Mes'],['todo','Todo']];
  $('fin-periods').innerHTML=periods.map(([k,l])=>
@@ -845,7 +857,7 @@ $('exp-add').onclick=async()=>{
  const {error}=await sb.from('inv_expenses').insert({category:$('exp-cat').value,concept,
   amount,expense_date:$('exp-date').value||new Date().toISOString().slice(0,10),created_by:me.id});
  toast(error?'⚠️ '+error.message:'✅ Gasto registrado');
- if(!error){$('exp-concept').value='';$('exp-amount').value='';load()}};
+ if(!error){$('exp-concept').value='';$('exp-amount').value='';await load()}};
 window.editExpense=async id=>{
  const e=expenses.find(x=>x.id===id);if(!e||!admin())return;
  const v=await openModal({title:'Editar gasto',desc:meta(e.created_at,e.created_by),
@@ -857,14 +869,39 @@ window.editExpense=async id=>{
  if(!v)return;
  const {error}=await sb.from('inv_expenses').update({category:v.cat,concept:v.concept,
   amount:+v.amount,expense_date:v.date,updated_by:me.id,updated_at:new Date().toISOString()}).eq('id',id);
- toast(error?'⚠️ '+error.message:'✅ Gasto actualizado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Gasto actualizado');if(!error)await load()};
 window.deleteExpense=async id=>{
  const e=expenses.find(x=>x.id===id);if(!e||!admin())return;
  const v=await openModal({title:'Eliminar gasto',danger:true,saveLabel:'Eliminar',
   desc:'¿Eliminar «'+e.concept+'» ('+money(e.amount)+', '+e.expense_date+')?'});
  if(!v)return;
  const {error}=await sb.from('inv_expenses').delete().eq('id',id);
- toast(error?'⚠️ '+error.message:'✅ Gasto eliminado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Gasto eliminado');if(!error)await load()};
+$('clean-test-sales').onclick=async()=>{
+ if(!admin())return toast('⚠️ Solo el administrador limpia las ventas de prueba');
+ const v=await openModal({title:'🧹 Limpiar ventas de prueba',danger:true,
+  saveLabel:'Sí, limpiar todo',
+  desc:'Se borran TODAS las ventas, mesas abiertas y cerradas, fotos de recibos, '+
+   'cierres de caja y movimientos de venta/mesa, y el stock vendido y el de mesas '+
+   'abiertas se devuelve. NO se tocan productos, entradas de mercancía, usuarios, '+
+   'gastos ni el QR de pago. Esto no se puede deshacer.\n'+
+   'Para confirmar, escribe LIMPIAR en mayúsculas:',
+  fields:[{name:'confirm',label:'Escribe LIMPIAR para confirmar',
+   placeholder:'LIMPIAR',required:true}]});
+ if(!v)return;
+ if(v.confirm!=='LIMPIAR')
+  return toast('⚠️ No se limpió nada: debes escribir LIMPIAR en mayúsculas');
+ const {data,error}=await sb.rpc('inv_admin_clear_test_sales');
+ if(error)return toast('⚠️ '+error.message);
+ await load();
+ const d=data||{};
+ await openModal({title:'✅ Ventas de prueba limpiadas',saveLabel:'Entendido',
+  desc:'Se borraron '+(d.ventas||0)+' ventas, '+(d.mesas_abiertas||0)+' mesas abiertas, '+
+   (d.mesas_cerradas||0)+' mesas cerradas, '+(d.recibos||0)+' recibos, '+
+   (d.cierres||0)+' cierres de caja y '+(d.movimientos||0)+' movimientos. '+
+   'Se devolvieron '+(d.unidades_devueltas||0)+' unidades al stock. '+
+   'Productos, entradas, usuarios, gastos y QR quedaron intactos.'});
+};
 
 // --- Pago por QR -------------------------------------------------------------
 window.showQr=(total,mesaId)=>{const mesa=mesas.find(x=>x.id===mesaId);const label=mesa?mesa.nombre:'';
@@ -918,7 +955,7 @@ $('qr-upload').onclick=async()=>{
    .update({qr_image:dataUrl,qr_updated_by:me.id,qr_updated_at:new Date().toISOString(),
     updated_at:new Date().toISOString()}).eq('id',1);
   toast(error?'⚠️ '+error.message:'✅ QR de pago guardado');
-  if(!error){$('qr-file').value='';load()}
+  if(!error){$('qr-file').value='';await load()}
  }catch(e){toast('⚠️ '+e.message)}};
 $('qr-remove').onclick=async()=>{
  if(!admin())return toast('⚠️ Solo el administrador quita el QR');
@@ -928,7 +965,7 @@ $('qr-remove').onclick=async()=>{
  const {error}=await sb.from('inv_settings')
   .update({qr_image:null,qr_updated_by:me.id,qr_updated_at:new Date().toISOString(),
    updated_at:new Date().toISOString()}).eq('id',1);
- toast(error?'⚠️ '+error.message:'✅ QR eliminado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ QR eliminado');if(!error)await load()};
 
 
 // --- Foto del recibo de pago QR ----------------------------------------------
@@ -978,10 +1015,10 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!$('receipt-ov').classList.contains('hide'))closeReceipt(false)});
 window.addReceiptMesa=async id=>{const m=mesas.find(x=>x.id===id);if(!m)return;
  const ok=await askReceipt({mesaId:id,label:m.nombre,total:m.total});
- if(ok)load()};
+ if(ok)await load()};
 window.addReceiptSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
  const ok=await askReceipt({saleId:id,label:s.product_name,total:s.total});
- if(ok)load()};
+ if(ok)await load()};
 window.viewReceipt=async id=>{
  const r=receipts.find(x=>x.id===id);
  $('receipt-title').textContent='🧾 Recibo de pago QR';
@@ -1007,7 +1044,7 @@ window.deleteReceipt=async id=>{
   desc:'¿Eliminar este comprobante? Después se podrá agregar otra foto del recibo a este pago.'});
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_payment_receipt',{p_receipt:id});
- toast(error?'⚠️ '+error.message:'✅ Recibo eliminado');if(!error)load()};
+ toast(error?'⚠️ '+error.message:'✅ Recibo eliminado');if(!error)await load()};
 
 load();
 </script></body></html>
