@@ -54,7 +54,7 @@ th{color:var(--silver)}
 .qr-img{display:block;width:100%;max-width:420px;margin:10px auto;border-radius:14px;background:#fff;padding:10px;border:2px solid var(--gold)}
 .qr-thumb{display:block;width:180px;max-width:100%;margin:10px auto;border-radius:12px;background:#fff;padding:8px;border:1px solid var(--gold)}
 #qr-ov{position:fixed;inset:0;background:#05021acc;z-index:21;display:flex;align-items:center;justify-content:center;padding:14px}
-#receipt-ov{position:fixed;inset:0;background:#05021acc;z-index:22;display:flex;align-items:center;justify-content:center;padding:14px}
+#receipt-ov,#prod-img-ov{position:fixed;inset:0;background:#05021acc;z-index:22;display:flex;align-items:center;justify-content:center;padding:14px}
 .receipt-img{display:block;width:100%;max-width:420px;margin:10px auto;border-radius:14px;border:2px solid var(--gold)}
 .file-btn{flex:1;text-align:center;background:linear-gradient(90deg,#1463ff,var(--violet) 60%,var(--magenta));color:#fff;border:1px solid #ffffff33;border-radius:10px;padding:12px 10px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px #8b3dff55}
 .file-btn input{display:none}
@@ -65,6 +65,12 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 #sale-receipt-img{display:block;width:100%;height:auto;border-radius:14px;border:2px solid var(--gold);box-shadow:0 10px 34px #000a}
 .receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .receipt-actions button{width:100%}
+.pthumb{width:46px;height:46px;min-width:46px;border-radius:10px;object-fit:cover;border:1px solid var(--gold);background:#241763;vertical-align:middle}
+.pthumbsm{width:32px;height:32px;min-width:32px;border-radius:8px}
+.pthumbph{display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:var(--gold2);background:linear-gradient(145deg,#2a1668,#12073a)}
+.pname{display:inline-flex;align-items:center;gap:9px;vertical-align:middle}
+.chip .pthumb{width:24px;height:24px;min-width:24px;border-radius:7px;margin-right:6px}
+.prod-img-preview{display:block;width:150px;height:150px;object-fit:cover;border-radius:14px;border:2px solid var(--gold);margin:10px auto;background:#241763}
 @media(max-width:420px){.receipt-actions{grid-template-columns:1fr}}
 </style></head><body>
 <header><div><h1><span class="crown">👑</span> <span id="biz">Disco Bar El Parche</span></h1><div class="mut" id="who"></div></div>
@@ -121,6 +127,13 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
    <label>Presentación<input id="p-pres" placeholder="Ej. Botella 330 ml / Lata 269 ml"></label>
    <div class="row"><label>Precio de venta por unidad<input id="p-price" type="number" min="0" inputmode="numeric"></label>
    <label>Stock mínimo (alerta)<input id="p-min" type="number" min="0" value="6"></label></div>
+   <label>📷 Imagen de referencia (opcional)</label>
+   <div class="row">
+    <label class="file-btn">📸 Tomar foto<input id="p-img-camera" type="file" accept="image/*" capture="environment"></label>
+    <label class="file-btn">🖼 Subir imagen<input id="p-img-gallery" type="file" accept="image/*"></label>
+   </div>
+   <img id="p-img-preview" class="prod-img-preview hide" alt="Vista previa de la foto del producto">
+   <button class="sec hide" id="p-img-remove" type="button">Quitar foto</button>
    <button id="p-add">Crear producto</button>
    <p class="mut">Luego entra la mercancía en “Entradas” (cajas × unidades) y el stock se suma solo.</p></div>
  </section>
@@ -128,6 +141,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
  <section data-view="entradas" class="hide"><h2>Entrada de mercancía</h2>
   <div class="card">
    <label>Producto<select id="buy-prod"></select></label>
+   <div id="buy-prod-img"></div>
    <div class="row"><label>Cajas<input id="buy-boxes" type="number" min="0" step="any" value="1"></label>
    <label>Unidades por caja<input id="buy-upb" type="number" min="1" value="30"></label></div>
    <label>Costo total de la(s) caja(s) $<input id="buy-cost" type="number" min="0" inputmode="numeric"></label>
@@ -216,11 +230,23 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
   <button class="sec" id="sale-receipt-print">🖨️ Imprimir</button>
   <button class="sec" id="sale-receipt-close">Cerrar</button>
  </div></div></div>
+<div id="prod-img-ov" class="hide"><div class="modal" role="dialog" aria-modal="true">
+ <h2 id="prod-img-title">📷 Foto del producto</h2><p class="mut" id="prod-img-desc"></p>
+ <img id="prod-img-preview" class="prod-img-preview hide" alt="Foto de referencia del producto">
+ <p class="mut" id="prod-img-none">Este producto aún no tiene foto de referencia.</p>
+ <div class="row">
+  <label class="file-btn">📸 Tomar foto<input id="prod-img-camera" type="file" accept="image/*" capture="environment"></label>
+  <label class="file-btn">🖼 Subir imagen<input id="prod-img-gallery" type="file" accept="image/*"></label>
+ </div>
+ <p class="err" id="prod-img-err"></p>
+ <div class="row"><button class="sec" id="prod-img-cancel">Cancelar</button>
+ <button class="danger" id="prod-img-remove">Quitar foto</button>
+ <button id="prod-img-save">Guardar foto</button></div></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
 const sb=window.supabase.createClient(APP_CONFIG.SUPABASE_URL,APP_CONFIG.SUPABASE_ANON_KEY);
-let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[],closures=[],mesas=[],mesaItems=[],receipts=[],expenses=[],settings=null;
+let me=null,products=[],inactiveProducts=[],sales=[],purchases=[],movements=[],profiles=[],invites=[],closures=[],mesas=[],mesaItems=[],receipts=[],expenses=[],settings=null;
 let finPeriod='mes',currentView='panel';
 const METHODS=['efectivo','nequi','transferencia','qr','fiado'];
 const methodLabel=m=>({efectivo:'Efectivo',nequi:'Nequi',transferencia:'Transferencia',qr:'QR',fiado:'Fiado'}[m]||m);
@@ -279,9 +305,10 @@ async function loadData(){
  $('mov-wrap').classList.toggle('hide',vend);
  if(vend&&!['vender','historial'].includes(currentView))goView('vender',false);
  document.querySelectorAll('.partner').forEach(e=>e.classList.toggle('hide',!partner()));
- const [st,pr,sa,pu,mo,pf,iv,cl,ms,mi,rc,ex]=await Promise.all([
+ const [st,pr,pri,sa,pu,mo,pf,iv,cl,ms,mi,rc,ex]=await Promise.all([
   sb.from('inv_settings').select('*').eq('id',1).single(),
   sb.from('inv_products').select('*').eq('active',true).order('name'),
+  sb.from('inv_products').select('id,name,presentation,image').eq('active',false),
   sb.from('inv_sales').select('*').order('created_at',{ascending:false}).limit(2000),
   partner()?sb.from('inv_purchases').select('*').order('created_at',{ascending:false}).limit(1000):Promise.resolve({data:[]}),
   sb.from('inv_movements').select('*').order('created_at',{ascending:false}).limit(200),
@@ -295,7 +322,7 @@ async function loadData(){
   me.role==='admin'?sb.from('inv_expenses').select('*').order('expense_date',{ascending:false}).limit(500):Promise.resolve({data:[]})]);
  settings=st.data||null;
  if(st.data){$('biz').textContent=st.data.business_name;$('biz-name').value=st.data.business_name;document.title=st.data.business_name}
- products=pr.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];closures=cl.data||[];mesas=ms.data||[];mesaItems=mi.data||[];receipts=rc.data||[];expenses=ex.data||[];
+ products=pr.data||[];inactiveProducts=pri.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];closures=cl.data||[];mesas=ms.data||[];mesaItems=mi.data||[];receipts=rc.data||[];expenses=ex.data||[];
  render();
 }
 let loadPromise=null,loadAgain=false;
@@ -311,12 +338,12 @@ function render(){
   ['En alerta',products.filter(p=>p.stock<=p.min_stock).length]]
   .map(([l,v])=>`<div class="card"><div class="lbl">${l}</div><div class="big">${v}</div></div>`).join('');
  const low=products.filter(p=>p.stock<=p.min_stock);
- $('alerts').innerHTML=low.length?low.map(p=>`<div class="prod"><span>${p.name} ${p.presentation||''}</span>
+ $('alerts').innerHTML=low.length?low.map(p=>`<div class="prod">${prodName(p,esc(p.name)+' '+esc(p.presentation||''))}
   <span class="badge ${p.stock===0?'out':'low'}">${p.stock===0?'AGOTADO':'quedan '+p.stock} · resurtir</span></div>`).join('')
   :'<p class="mut">Todo el stock está por encima del mínimo. ✅</p>';
- const byProd={};month.forEach(s=>byProd[s.product_name]=(byProd[s.product_name]||0)+s.qty);
- $('top').innerHTML=Object.entries(byProd).sort((a,b)=>b[1]-a[1]).slice(0,8)
-  .map(([n,q])=>`<div class="prod"><span>${n}</span><b>${q} uds</b></div>`).join('')||'<p class="mut">Sin ventas aún.</p>';
+ const byProd={};month.forEach(s=>{if(!byProd[s.product_id])byProd[s.product_id]={id:s.product_id,name:s.product_name,qty:0};byProd[s.product_id].qty+=s.qty});
+ $('top').innerHTML=Object.values(byProd).sort((a,b)=>b.qty-a.qty).slice(0,8)
+  .map(x=>`<div class="prod">${prodName(x.id,esc(x.name))}<b>${x.qty} uds</b></div>`).join('')||'<p class="mut">Sin ventas aún.</p>';
  const methods=METHODS;
  $('cash').innerHTML=methods.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(today.filter(s=>s.payment_method===m).reduce((x,s)=>x+ +s.total,0))}</b></div>`).join('');
  renderShift();renderTopQuick();renderSaleList();renderMesas();renderProducts();renderBuys();renderHistory();renderUsers();renderClosures();renderFinanzas();
@@ -324,6 +351,17 @@ function render(){
 function stockBadge(p){return p.stock===0?'<span class="badge out">agotado</span>':
  p.stock<=p.min_stock?`<span class="badge low">quedan ${p.stock}</span>`:`<span class="badge okb">${p.stock} uds</span>`}
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Miniatura de referencia junto al nombre del producto en toda la app.
+const prodById=id=>products.find(x=>x.id===id)||inactiveProducts.find(x=>x.id===id)||null;
+function prodThumb(ref,small=false){
+ const p=ref&&typeof ref==='object'?ref:prodById(ref);
+ const name=p?p.name:(typeof ref==='string'&&!prodById(ref)?ref:'Producto');
+ const cls='pthumb'+(small?' pthumbsm':'');
+ if(p&&p.image)return `<img class="${cls}" src="${p.image}" alt="Foto de ${esc(name)}" loading="lazy">`;
+ const initial=esc((String(name||'P').trim()[0]||'P').toUpperCase());
+ return `<span class="${cls} pthumbph" aria-hidden="true">${initial}</span>`}
+const prodName=(ref,label,small=false)=>
+ `<span class="pname">${prodThumb(ref,small)}<span>${label}</span></span>`;
 const receiptForMesa=id=>receipts.find(r=>r.mesa_id===id);
 const receiptForSale=id=>receipts.find(r=>r.sale_id===id);
 function receiptBtnMesa(m){if(m.payment_method!=='qr')return '';
@@ -355,7 +393,7 @@ function renderShift(){
   <div class="mut">${fiados.length} registro(s)</div></div></div>
   <div class="card"><div class="lbl">Mi caja de hoy por método</div>
   ${methods.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(sum(own.filter(x=>x.payment_method===m)))}</b></div>`).join('')}</div>`;
- $('my-fiados').innerHTML=fiados.length?fiados.map(x=>`<div class="card prod"><span><b>${esc(x.customer||'Sin nombre')}</b> · ${esc(x.product_name)} ×${x.qty}<br>
+ $('my-fiados').innerHTML=fiados.length?fiados.map(x=>`<div class="card prod"><span>${prodThumb(x.product_id,true)} <b>${esc(x.customer||'Sin nombre')}</b> · ${esc(x.product_name)} ×${x.qty}<br>
   <span class="mut">${meta(x.created_at,x.created_by)}</span></span><b>${money(x.total)}</b></div>`).join('')
   :'<p class="mut">No tienes fiados registrados hoy. ✅</p>';
 }
@@ -367,14 +405,14 @@ function renderTopQuick(){
  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,6)
   .map(([id,q])=>({p:products.find(x=>x.id===id),q})).filter(x=>x.p);
  $('top-quick').innerHTML=top.length?'<p class="mut">⭐ Tus más vendidos (toca para buscarlo):</p>'+
-  top.map(({p,q})=>`<button class="chip" onclick="quickSearch('${p.id}')">${esc(p.name)} · ${q}</button>`).join(''):'';
+  top.map(({p,q})=>`<button class="chip" onclick="quickSearch('${p.id}')">${prodThumb(p,true)}${esc(p.name)} · ${q}</button>`).join(''):'';
 }
 window.quickSearch=id=>{const p=products.find(x=>x.id===id);if(!p)return;
  $('sale-search').value=p.name;renderSaleList();$('sale-search').scrollIntoView({behavior:'smooth',block:'center'})};
 function renderSaleList(){
  const q=($('sale-search').value||'').toLowerCase();
  $('sale-list').innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>`
- <div class="card prod"><div><b>${p.name}</b> <span class="mut">${p.presentation||''}</span><br>
+ <div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b> <span class="mut">${esc(p.presentation||'')}</span><br>
  ${money(p.sale_price)} · ${stockBadge(p)}</div>
  <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">1</b>
  <button class="sec" onclick="chg('${p.id}',1)">+</button>
@@ -395,13 +433,15 @@ window.sell=async id=>{
  if(data&&data.id)openSaleReceipt(receiptFromSaleRow(data,p,cust));
  else if(p)openSaleReceipt({id:'venta-'+Date.now(),fecha:new Date().toISOString(),mesa:'Venta rápida',
   cliente:cust,atendio:me.id,method,total:qty*+p.sale_price,
-  items:[{name:p.name+(p.presentation?' '+p.presentation:''),qty,unit:+p.sale_price,total:qty*+p.sale_price}]});
+  items:[{productId:p.id,name:p.name+(p.presentation?' '+p.presentation:''),qty,unit:+p.sale_price,total:qty*+p.sale_price}]});
 };
 function renderProducts(){
- $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div><b>${p.name}</b>
-  <span class="mut">${p.presentation||''}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}<br>
-  <span class="mut">${meta(p.created_at,p.created_by,'Creado')}</span></div>
-  <div>${stockBadge(p)} ${partner()?`<button class="sec" onclick="adjust('${p.id}')">Ajustar</button>`:''}
+ $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b>
+  <span class="mut">${esc(p.presentation||'')}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}<br>
+  <span class="mut">${meta(p.created_at,p.created_by,'Creado')}</span>
+  ${p.image_updated_at?`<br><span class="mut">📷 ${meta(p.image_updated_at,p.image_updated_by,'Foto actualizada')}</span>`:''}</div>
+  <div>${stockBadge(p)} ${partner()?`<button class="sec" onclick="openProductImage('${p.id}')">📷 Foto</button>
+  <button class="sec" onclick="adjust('${p.id}')">Ajustar</button>`:''}
   ${admin()?`<button class="sec" onclick="editProduct('${p.id}')">✏️ Editar</button>
   <button class="danger" onclick="deleteProduct('${p.id}')">Eliminar</button>`:''}</div></div>`).join('')
   ||'<p class="mut">Sin productos todavía.</p>';
@@ -432,7 +472,10 @@ window.deleteProduct=async id=>{const p=products.find(x=>x.id===id);if(!p)return
  const {data,error}=await sb.rpc('inv_admin_delete_product',{p_product:id});
  toast(error?'⚠️ '+error.message:(data==='desactivado'?'✅ Producto desactivado (tenía historial)':'✅ Producto eliminado'));
  if(!error)await load()};
-function buyPreview(){const b=+$('buy-boxes').value||0,u=+$('buy-upb').value||0,c=+$('buy-cost').value||0;
+function buyPreview(){const sel=products.find(x=>x.id===$('buy-prod').value);
+ const imgBox=$('buy-prod-img');
+ if(imgBox)imgBox.innerHTML=sel?`<p>${prodName(sel,'<b>'+esc(sel.name)+'</b> '+esc(sel.presentation||'')+' · stock '+sel.stock)}</p>`:'';
+ const b=+$('buy-boxes').value||0,u=+$('buy-upb').value||0,c=+$('buy-cost').value||0;
  const units=Math.round(b*u),unit=units?c/units:0;
  $('buy-preview').textContent=units?`Entran ${units} unidades al stock · costo por unidad ${money(unit)}`:'';
  const box=$('buy-suggest');
@@ -472,7 +515,7 @@ function renderBuys(){
   $('buy-title').textContent='Mis entradas recientes';
   const own=movements.filter(m=>m.kind==='entrada');
   $('buy-list').innerHTML=own.map(m=>{const pr=products.find(x=>x.id===m.product_id);
-   return `<div class="prod"><span>${pr?pr.name:'Producto'} · +${m.qty} uds<br>
+   return `<div class="prod"><span>${prodThumb(m.product_id,true)} ${esc(pr?pr.name:'Producto')} · +${m.qty} uds<br>
    <span class="mut">${meta(m.created_at,m.created_by)}</span></span>
    <b>stock ${m.stock_after}</b></div>`}).join('')
    ||'<p class="mut">Sin entradas registradas por ti todavía.</p>';
@@ -480,7 +523,7 @@ function renderBuys(){
  }
  $('buy-title').textContent='Compras recientes (costos: solo socios)';
  $('buy-list').innerHTML=purchases.map(p=>{const pr=products.find(x=>x.id===p.product_id);
-  return `<div class="prod"><span>${pr?pr.name:'Producto'} · ${p.boxes} caja(s) × ${p.units_per_box} = ${p.total_units} uds<br>
+  return `<div class="prod"><span>${prodThumb(p.product_id,true)} ${esc(pr?pr.name:'Producto')} · ${p.boxes} caja(s) × ${p.units_per_box} = ${p.total_units} uds<br>
   <span class="mut">${meta(p.created_at,p.created_by)} ${p.supplier||''} ${p.note||''}</span></span>
   <span><b>${money(p.total_cost)}</b><br><span class="mut">${money(p.unit_cost)}/ud</span>
   ${admin()?`<br><button class="sec" onclick="editPurchase('${p.id}')">✏️ Editar</button>
@@ -508,7 +551,7 @@ window.deletePurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)retu
 function renderHistory(){
  $('sales-list').innerHTML='<table><tr><th>Fecha y hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
   sales.slice(0,60).map(s=>`<tr><td>${fmtDate(s.created_at)}
-  <br><span class="mut">por ${who(s.created_by)}</span></td><td>${s.product_name}${s.customer?' · '+s.customer:''}
+  <br><span class="mut">por ${who(s.created_by)}</span></td><td>${prodName(s.product_id,esc(s.product_name)+(s.customer?' · '+esc(s.customer):''),true)}
   ${s.status==='anulada'?'<br><span class="badge out">anulada: '+s.void_reason+'</span>':''}</td>
   <td>${s.qty}</td><td>${money(s.total)}</td><td>${methodLabel(s.payment_method)}</td>
   <td>${saleReceiptBtnSale(s)}${receiptBtnSale(s)}
@@ -516,7 +559,7 @@ function renderHistory(){
   ${admin()?`<button class="sec" onclick="editSale('${s.id}')">✏️ Editar</button>
   <button class="danger" onclick="deleteSale('${s.id}')">Eliminar</button>`:''}</td></tr>`).join('')+'</table>';
  $('mov-list').innerHTML=movements.slice(0,60).map(m=>{const pr=products.find(x=>x.id===m.product_id);
-  return `<div class="prod"><span>${m.kind} · ${pr?pr.name:''} ${m.reason?'· '+m.reason:''}<br>
+  return `<div class="prod"><span>${prodThumb(m.product_id,true)} ${esc(m.kind)} · ${esc(pr?pr.name:'')} ${m.reason?'· '+esc(m.reason):''}<br>
   <span class="mut">${meta(m.created_at,m.created_by)}</span></span>
   <b>${m.qty>0?'+':''}${m.qty} → ${m.stock_after}</b></div>`}).join('')||'<p class="mut">Sin movimientos.</p>';
 }
@@ -612,9 +655,29 @@ $('signup').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('
  $('a-err').textContent=error?error.message:(data.session?'':'Cuenta creada: revisa tu correo para confirmar y luego entra.');
  if(data.session)await load()};
 $('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
-$('p-add').onclick=async()=>{const {error}=await sb.from('inv_products').insert({name:$('p-name').value.trim(),
- presentation:$('p-pres').value.trim(),sale_price:+$('p-price').value,min_stock:+$('p-min').value||0,created_by:me.id});
- toast(error?'⚠️ '+error.message:'✅ Producto creado');if(!error){$('p-name').value='';await load()}};
+let pendingProductImage=null;
+async function productFileChosen(file,previewId,removeId,onData){
+ if(!file)return;
+ try{const data=await qrFileToDataUrl(file,600,0.78);onData(data);
+  const prev=$(previewId);prev.src=data;prev.classList.remove('hide');
+  if(removeId)$(removeId).classList.remove('hide');}
+ catch(e){toast('⚠️ '+e.message)}}
+$('p-img-camera').onchange=e=>productFileChosen(e.target.files[0],'p-img-preview','p-img-remove',d=>pendingProductImage=d);
+$('p-img-gallery').onchange=e=>productFileChosen(e.target.files[0],'p-img-preview','p-img-remove',d=>pendingProductImage=d);
+$('p-img-remove').onclick=()=>{pendingProductImage=null;
+ $('p-img-preview').classList.add('hide');$('p-img-remove').classList.add('hide');
+ $('p-img-camera').value='';$('p-img-gallery').value=''};
+$('p-add').onclick=async()=>{
+ if(!partner())return toast('⚠️ Solo socios/admin crean productos');
+ const {error}=await sb.from('inv_products').insert({name:$('p-name').value.trim(),
+ presentation:$('p-pres').value.trim(),sale_price:+$('p-price').value,min_stock:+$('p-min').value||0,
+ image:pendingProductImage,
+ image_updated_by:pendingProductImage?me.id:null,
+ image_updated_at:pendingProductImage?new Date().toISOString():null,
+ created_by:me.id});
+ toast(error?'⚠️ '+error.message:'✅ Producto creado');
+ if(!error){$('p-name').value='';$('p-pres').value='';$('p-price').value='';
+  $('p-img-remove').click();await load()}};
 $('buy-add').onclick=async()=>{const {error}=await sb.rpc('inv_register_purchase',{p_product:$('buy-prod').value,
  p_boxes:+$('buy-boxes').value,p_units_per_box:+$('buy-upb').value,p_total_cost:+$('buy-cost').value,
  p_supplier:$('buy-note').value,p_note:''});
@@ -641,16 +704,17 @@ function renderMesas(){
   return `<div class="card"><div class="prod"><b>🪑 ${m.nombre}</b><b>${money(mesaTotal(m.id))}</b></div>
   <p class="mut">Abierta el ${fmtDate(m.created_at)} · atiende ${who(m.created_by)}</p>
   ${m.note?`<p>📝 ${esc(m.note)}</p>`:''}
-  ${items.map(i=>`<div class="prod"><span>${i.product_name} ×${i.qty}<br>
+  ${items.map(i=>`<div class="prod"><span>${prodThumb(i.product_id)} ${esc(i.product_name)} ×${i.qty}<br>
    <span class="mut">${money(i.unit_price)} c/u · ${meta(i.created_at,i.created_by,'Agregado')}</span></span>
    <span><b>${money(i.qty*+i.unit_price)}</b>
    <button class="sec" onclick="editMesaItem('${i.id}')">✏️ Editar</button>
    <button class="danger" onclick="removeMesaItem('${i.id}')">Quitar</button></span></div>`).join('')
    ||'<p class="mut">Sin productos todavía.</p>'}
   <input placeholder="🔎 Buscar producto para esta mesa…" oninput="filterMesaProducts('${m.id}',this.value)">
-  <div class="row"><select id="mp-${m.id}">${products.map(p=>
+  <div class="row"><select id="mp-${m.id}" onchange="mesaProdPreview('${m.id}')">${products.map(p=>
    `<option value="${p.id}" ${p.stock===0?'disabled':''}>${p.name} ${p.presentation||''} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('')}</select>
   <input id="mq-${m.id}" type="number" min="1" value="1" inputmode="numeric" style="max-width:90px"></div>
+  <div id="mpimg-${m.id}">${products[0]?prodName(products[0],'<b>'+esc(products[0].name)+'</b>',true):''}</div>
   <div class="row"><button class="sec" onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button>
   <button class="sec" onclick="repeatRound('${m.id}')" ${items.length?'':'disabled'}>🔁 Repetir ronda</button></div>
   ${admin()?`<div class="row"><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa (admin)</button>
@@ -664,7 +728,7 @@ function renderMesas(){
  $('mesas-closed').innerHTML=closed.map(m=>{
   const items=mesaItems.filter(i=>i.mesa_id===m.id);
   return `<div class="card"><div class="prod"><span><b>🪑 ${m.nombre}</b> · ${methodLabel(m.payment_method)}${m.customer?' · '+m.customer:''}<br>
-  <span class="mut">${items.map(i=>i.product_name+' ×'+i.qty).join(', ')}</span><br>
+  <span class="mut">${items.map(i=>prodThumb(i.product_id,true)+' '+esc(i.product_name)+' ×'+i.qty).join(' · ')}</span><br>
   <span class="mut">Abierta ${fmtDate(m.created_at)} por ${who(m.created_by)} · cobrada ${fmtDate(m.closed_at)} por ${who(m.closed_by)}</span>
   ${m.note?`<br><span class="mut">📝 ${esc(m.note)}</span>`:''}</span>
   <span><b>${money(m.total)}</b><br>${saleReceiptBtnMesa(m)}${receiptBtnMesa(m)}
@@ -693,7 +757,10 @@ window.filterMesaProducts=(mesaId,q)=>{const sel=$('mp-'+mesaId);if(!sel)return;
  const cur=sel.value;q=q.toLowerCase();
  sel.innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>
   `<option value="${p.id}" ${p.stock===0?'disabled':''}>${esc(p.name)} ${esc(p.presentation||'')} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('');
- if([...sel.options].some(o=>o.value===cur))sel.value=cur};
+ if([...sel.options].some(o=>o.value===cur))sel.value=cur;mesaProdPreview(mesaId)};
+window.mesaProdPreview=mesaId=>{const sel=$('mp-'+mesaId),box=$('mpimg-'+mesaId);
+ if(!sel||!box)return;const pr=products.find(x=>x.id===sel.value);
+ box.innerHTML=pr?prodName(pr,'<b>'+esc(pr.name)+'</b> '+esc(pr.presentation||''),true):''};
 window.mesaNote=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
  const v=await openModal({title:'Nota de '+m.nombre,desc:'Ej. cumpleaños, pagan por separado, sin hielo…',
   fields:[{name:'note',label:'Nota (déjala vacía para borrarla)',value:m.note||''}]});
@@ -740,7 +807,7 @@ window.closeMesa=async mesaId=>{
   if(!ok)return;}
  const snap={id:m.id,fecha:new Date().toISOString(),mesa:m.nombre,cliente:v.cust||'',
   atendio:me.id,method:v.method,total,
-  items:items.map(i=>({name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}))};
+  items:items.map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}))};
  const {error}=await sb.rpc('inv_close_mesa',{p_mesa:mesaId,p_method:v.method,p_customer:v.cust});
  if(error)return toast('⚠️ '+error.message);
  toast('✅ Mesa cobrada: '+money(total));
@@ -829,7 +896,7 @@ function renderFinanzas(){
  const tickets=new Set(ps.map(x=>x.mesa_id||x.id)).size;
  const ticket=tickets?ventas/tickets:0;
  const by={};
- ps.forEach(x=>{if(!by[x.product_id])by[x.product_id]={name:x.product_name,qty:0,ventas:0,costo:0};
+ ps.forEach(x=>{if(!by[x.product_id])by[x.product_id]={id:x.product_id,name:x.product_name,qty:0,ventas:0,costo:0};
   const b=by[x.product_id];b.qty+=x.qty;b.ventas+=+x.total;b.costo+=x.qty*(avg[x.product_id]||0)});
  const rows=Object.values(by).map(b=>({...b,ganancia:b.ventas-b.costo,
   margen:b.ventas?(b.ventas-b.costo)/b.ventas*100:0})).sort((a,b)=>b.ganancia-a.ganancia);
@@ -862,13 +929,13 @@ function renderFinanzas(){
   <div class="card"><h2>Caja por método (periodo)</h2>
    ${METHODS.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(ps.filter(x=>x.payment_method===m).reduce((a,x)=>a+ +x.total,0))}</b></div>`).join('')}</div>
   <div class="card"><h2>Destacados y stock bajo</h2>
-   <div class="prod"><span>🏆 Más rentable</span><b>${masRentable?esc(masRentable.name)+' · '+money(masRentable.ganancia):'sin ventas'}</b></div>
-   <div class="prod"><span>🔥 Más vendido</span><b>${masVendido?esc(masVendido.name)+' · '+masVendido.qty+' uds':'sin ventas'}</b></div>
-   ${bajo.length?bajo.map(p=>`<div class="prod"><span>${esc(p.name)} ${esc(p.presentation||'')}</span>${stockBadge(p)}</div>`).join('')
+   <div class="prod"><span>🏆 Más rentable</span><b>${masRentable?prodThumb(masRentable.id,true)+' '+esc(masRentable.name)+' · '+money(masRentable.ganancia):'sin ventas'}</b></div>
+   <div class="prod"><span>🔥 Más vendido</span><b>${masVendido?prodThumb(masVendido.id,true)+' '+esc(masVendido.name)+' · '+masVendido.qty+' uds':'sin ventas'}</b></div>
+   ${bajo.length?bajo.map(p=>`<div class="prod">${prodName(p,esc(p.name)+' '+esc(p.presentation||''),true)}${stockBadge(p)}</div>`).join('')
     :'<p class="mut">Sin productos en stock bajo. ✅</p>'}</div>
   <div class="card"><h2>Ganancia por producto (periodo)</h2>
    ${rows.length?'<table><tr><th>Producto</th><th>Uds</th><th>Ventas</th><th>Costo</th><th>Ganancia</th><th>Margen</th></tr>'+
-    rows.map(b=>`<tr><td>${esc(b.name)}</td><td>${b.qty}</td><td>${money(b.ventas)}</td><td>${money(b.costo)}</td><td><b>${money(b.ganancia)}</b></td><td>${b.margen.toFixed(1)}%</td></tr>`).join('')+'</table>'
+    rows.map(b=>`<tr><td>${prodName(b.id,esc(b.name),true)}</td><td>${b.qty}</td><td>${money(b.ventas)}</td><td>${money(b.costo)}</td><td><b>${money(b.ganancia)}</b></td><td>${b.margen.toFixed(1)}%</td></tr>`).join('')+'</table>'
     :'<p class="mut">Sin ventas en este periodo.</p>'}</div>`;
  $('exp-list').innerHTML=expenses.map(e=>`<div class="prod"><span><b>${esc(e.concept)}</b> · ${EXP_CATS[e.category]||e.category}<br>
   <span class="mut">${e.expense_date} · ${meta(e.created_at,e.created_by)}</span></span>
@@ -930,6 +997,48 @@ $('clean-test-sales').onclick=async()=>{
    'Se devolvieron '+(d.unidades_devueltas||0)+' unidades al stock. '+
    'Productos, entradas, usuarios, gastos y QR quedaron intactos.'});
 };
+
+// --- Foto de referencia del producto (socios/admin) --------------------------
+let prodImgTarget=null,prodImgData=null,prodImgDirty=false;
+function closeProductImage(){$('prod-img-ov').classList.add('hide');
+ prodImgTarget=null;prodImgData=null;prodImgDirty=false}
+window.openProductImage=id=>{
+ const pr=products.find(x=>x.id===id);if(!pr)return;
+ if(!partner())return toast('⚠️ Solo socios/admin cambian la foto del producto');
+ prodImgTarget=id;prodImgData=pr.image||null;prodImgDirty=false;
+ $('prod-img-title').textContent='📷 Foto de '+pr.name;
+ $('prod-img-desc').textContent=(pr.presentation?pr.presentation+' · ':'')+
+  (pr.image_updated_at?meta(pr.image_updated_at,pr.image_updated_by,'Foto actualizada')
+   :'Aún sin foto: tómala o súbela y aparecerá en miniatura junto al producto.');
+ $('prod-img-err').textContent='';
+ const prev=$('prod-img-preview');
+ if(pr.image){prev.src=pr.image;prev.classList.remove('hide')}else prev.classList.add('hide');
+ $('prod-img-none').classList.toggle('hide',!!pr.image);
+ $('prod-img-remove').classList.toggle('hide',!pr.image);
+ $('prod-img-save').disabled=true;
+ $('prod-img-camera').value='';$('prod-img-gallery').value='';
+ $('prod-img-ov').classList.remove('hide')};
+const prodImgChosen=e=>productFileChosen(e.target.files[0],'prod-img-preview',null,d=>{
+ prodImgData=d;prodImgDirty=true;$('prod-img-none').classList.add('hide');
+ $('prod-img-remove').classList.remove('hide');$('prod-img-save').disabled=false});
+$('prod-img-camera').onchange=prodImgChosen;
+$('prod-img-gallery').onchange=prodImgChosen;
+$('prod-img-remove').onclick=()=>{prodImgData=null;prodImgDirty=true;
+ $('prod-img-preview').classList.add('hide');$('prod-img-none').classList.remove('hide');
+ $('prod-img-remove').classList.add('hide');$('prod-img-save').disabled=false};
+$('prod-img-cancel').onclick=closeProductImage;
+$('prod-img-ov').onclick=e=>{if(e.target.id==='prod-img-ov')closeProductImage()};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')closeProductImage()});
+$('prod-img-save').onclick=async()=>{
+ if(!prodImgTarget||!prodImgDirty)return;
+ $('prod-img-save').disabled=true;
+ const {error}=await sb.rpc('inv_set_product_image',
+  {p_product:prodImgTarget,p_image:prodImgData});
+ if(error){$('prod-img-save').disabled=false;
+  $('prod-img-err').textContent='⚠️ '+error.message;return}
+ toast(prodImgData?'✅ Foto del producto guardada':'✅ Foto del producto eliminada');
+ closeProductImage();await load()};
 
 // --- Pago por QR -------------------------------------------------------------
 window.showQr=(total,mesaId)=>{const mesa=mesas.find(x=>x.id===mesaId);const label=mesa?mesa.nombre:'';
@@ -1119,16 +1228,16 @@ function saleReceiptBtnSale(s){
  return `<button class="sec mini" onclick="showSaleSaleReceipt('${s.id}')">🧾 Recibo</button>`}
 function receiptFromMesa(m){
  let items=mesaItems.filter(i=>i.mesa_id===m.id)
-  .map(i=>({name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}));
+  .map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}));
  if(!items.length)items=sales.filter(x=>x.mesa_id===m.id)
-  .map(x=>({name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}));
+  .map(x=>({productId:x.product_id,name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}));
  return {id:m.id,fecha:m.closed_at||m.created_at,mesa:m.nombre,cliente:m.customer||'',
   atendio:m.closed_by||m.created_by,method:m.payment_method,
   total:+m.total||items.reduce((a,i)=>a+i.total,0),items}}
 function receiptFromSaleRow(s,p,cust){
  return {id:s.id,fecha:s.created_at||new Date().toISOString(),mesa:'Venta rápida',
   cliente:cust||s.customer||'',atendio:s.created_by||me.id,method:s.payment_method,
-  total:+s.total,items:[{name:s.product_name||(p?p.name:'Producto'),qty:s.qty,
+  total:+s.total,items:[{productId:s.product_id||(p?p.id:null),name:s.product_name||(p?p.name:'Producto'),qty:s.qty,
    unit:+s.unit_price,total:+s.total}]}}
 window.showMesaSaleReceipt=id=>{
  const m=mesas.find(x=>x.id===id);if(!m)return;
@@ -1145,7 +1254,7 @@ window.showSaleSaleReceipt=id=>{
   return openSaleReceipt({id:s.mesa_id,fecha:s.created_at,mesa:parts[0]||'Mesa',
    cliente:parts.slice(1).join(' · '),atendio:s.created_by,method:s.payment_method,
    total:group.reduce((a,x)=>a+ +x.total,0),
-   items:group.map(x=>({name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}))});}
+   items:group.map(x=>({productId:x.product_id,name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}))});}
  openSaleReceipt(receiptFromSaleRow(s))};
 function pickReceiptMsg(exclude){
  let msg=RECEIPT_MESSAGES[Math.floor(Math.random()*RECEIPT_MESSAGES.length)];
@@ -1172,12 +1281,12 @@ function wrapCanvas(ctx,text,maxWidth){
   else line=test}
  if(line)lines.push(line);
  return lines.length?lines:['']}
-function drawSaleReceipt(r,msg){
+function drawSaleReceipt(r,msg,imgs={}){
  const W=1080,pad=72,inner=W-pad*2;
  const biz=(settings&&settings.business_name)||'Disco Bar El Parche';
  const measure=document.createElement('canvas').getContext('2d');
  measure.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';
- const itemLines=r.items.map(i=>wrapCanvas(measure,i.name,470));
+ const itemLines=r.items.map(i=>wrapCanvas(measure,i.name,386));
  measure.font='italic 600 40px system-ui,Segoe UI,Roboto,sans-serif';
  const msgLines=wrapCanvas(measure,msg,inner-40);
  const metaRows=[['Consecutivo',receiptFolio(r)],['Fecha y hora',fmtDate(r.fecha)]];
@@ -1227,14 +1336,25 @@ function drawSaleReceipt(r,msg){
   x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';y+=54});
  y+=8;line(y,'#2fb9ff');y+=62;
  x.font='900 34px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#ffdf7e';
- x.textAlign='left';x.fillText('DETALLE',pad,y);
+ x.textAlign='left';x.fillText('DETALLE',pad+84,y);
  x.textAlign='center';x.fillText('CANT.',pad+545,y);
  x.textAlign='right';x.fillText('PRECIO',pad+735,y);x.fillText('SUBTOTAL',W-pad,y);
  y+=26;line(y,'#8b3dff');y+=58;
  r.items.forEach((i,idx)=>{
   const lines=itemLines[idx],rowH=Math.max(58,lines.length*46+14);
+  const img=i.productId?imgs[i.productId]:null,ty=y-42;
+  x.save();x.beginPath();
+  if(x.roundRect)x.roundRect(pad,ty,64,64,14);else x.rect(pad,ty,64,64);
+  x.clip();
+  if(img){const sc=Math.max(64/img.width,64/img.height);
+   x.drawImage(img,pad+(64-img.width*sc)/2,ty+(64-img.height*sc)/2,img.width*sc,img.height*sc)}
+  else{x.fillStyle='#2a1668';x.fillRect(pad,ty,64,64);
+   x.fillStyle='#ffdf7e';x.font='900 36px system-ui,Segoe UI,Roboto,sans-serif';
+   x.textAlign='center';x.fillText((String(i.name||'P').trim()[0]||'P').toUpperCase(),pad+32,y+2)}
+  x.restore();x.strokeStyle='#ffc21f';x.lineWidth=2;x.beginPath();
+  if(x.roundRect)x.roundRect(pad,ty,64,64,14);else x.rect(pad,ty,64,64);x.stroke();
   x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#f4f6ff';x.textAlign='left';
-  lines.forEach((l,j)=>x.fillText(l,pad,y+j*46));
+  lines.forEach((l,j)=>x.fillText(l,pad+84,y+j*46));
   x.textAlign='center';x.fillText('×'+i.qty,pad+545,y);
   x.textAlign='right';x.fillText(money(i.unit),pad+735,y);
   x.fillStyle='#ffffff';x.font='800 38px system-ui,Segoe UI,Roboto,sans-serif';
@@ -1254,10 +1374,19 @@ function drawSaleReceipt(r,msg){
  x.fillStyle='#a9b2e0';x.font='600 29px system-ui,Segoe UI,Roboto,sans-serif';
  x.fillText('Disfruta con responsabilidad · Prohibida la venta a menores',W/2,y);
  return c}
-function refreshSaleReceiptImg(){
+async function refreshSaleReceiptImg(){
  if(!currentSaleReceipt)return;
- const c=drawSaleReceipt(currentSaleReceipt,currentReceiptMsg);
- currentSaleReceipt.canvas=c;
+ const r=currentSaleReceipt;
+ if(!r.imgs){r.imgs={};
+  await Promise.all(r.items.map(i=>new Promise(done=>{
+   const pr=i.productId?prodById(i.productId):null;
+   if(!pr||!pr.image)return done();
+   const img=new Image();
+   img.onload=()=>{r.imgs[i.productId]=img;done()};
+   img.onerror=()=>done();img.src=pr.image})));}
+ if(currentSaleReceipt!==r)return;
+ const c=drawSaleReceipt(r,currentReceiptMsg,r.imgs);
+ r.canvas=c;
  $('sale-receipt-img').src=c.toDataURL('image/png')}
 function openSaleReceipt(r){
  if(!r||!r.items||!r.items.length)return toast('⚠️ Este recibo no tiene productos');
