@@ -136,6 +136,22 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
   <h2>Ventas recientes</h2><div id="sales-list"></div>
   <div id="mov-wrap"><h2>Movimientos de inventario</h2><div id="mov-list"></div></div></section>
 
+ <section data-view="finanzas" class="hide">
+  <h2>📊 Finanzas del local (administrador)</h2>
+  <div class="row" id="fin-periods"></div>
+  <div id="fin-body"></div>
+  <div class="card"><h2>➕ Registrar gasto del local</h2>
+   <div class="row"><label>Categoría<select id="exp-cat">
+    <option value="arriendo">Arriendo</option><option value="nomina">Nómina</option>
+    <option value="servicios">Servicios</option><option value="otros">Otros</option></select></label>
+   <label>Fecha<input id="exp-date" type="date"></label></div>
+   <label>Concepto<input id="exp-concept" placeholder="Ej. Arriendo de diciembre"></label>
+   <label>Valor $<input id="exp-amount" type="number" min="1" inputmode="numeric"></label>
+   <button id="exp-add">Guardar gasto</button>
+   <p class="mut">Con los gastos registrados, la ganancia neta y el punto de equilibrio son reales.</p></div>
+  <div class="card"><h2>Gastos registrados</h2><div id="exp-list"></div></div>
+ </section>
+
  <section data-view="usuarios" class="hide"><h2>Usuarios y roles (admin)</h2>
   <div class="card"><h2>Autorizar correo</h2>
    <label>Correo<input id="inv-email" type="email"></label>
@@ -158,7 +174,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 <nav id="nav" class="hide">
  <button data-go="panel" id="nav-panel" class="on">Panel</button><button data-go="vender" id="nav-vender">Vender</button>
  <button data-go="productos" id="nav-productos">Productos</button><button data-go="entradas" id="nav-entradas">Entradas</button>
- <button data-go="historial" id="nav-historial">Historial</button><button data-go="usuarios" id="nav-users" class="hide">Usuarios</button>
+ <button data-go="historial" id="nav-historial">Historial</button><button data-go="finanzas" id="nav-finanzas" class="hide">Finanzas</button><button data-go="usuarios" id="nav-users" class="hide">Usuarios</button>
 </nav>
 <div id="modal-ov" class="hide"><div class="modal" role="dialog" aria-modal="true">
  <h2 id="modal-title"></h2><p class="mut" id="modal-desc"></p>
@@ -179,7 +195,8 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 <script>
 const $=id=>document.getElementById(id), money=n=>'$'+Math.round(+n||0).toLocaleString('es-CO');
 const sb=window.supabase.createClient(APP_CONFIG.SUPABASE_URL,APP_CONFIG.SUPABASE_ANON_KEY);
-let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[],closures=[],mesas=[],mesaItems=[],receipts=[],settings=null;
+let me=null,products=[],sales=[],purchases=[],movements=[],profiles=[],invites=[],closures=[],mesas=[],mesaItems=[],receipts=[],expenses=[],settings=null;
+let finPeriod='mes';
 const METHODS=['efectivo','nequi','transferencia','qr','fiado'];
 const methodLabel=m=>({efectivo:'Efectivo',nequi:'Nequi',transferencia:'Transferencia',qr:'QR',fiado:'Fiado'}[m]||m);
 const partner=()=>me&&['admin','socio'].includes(me.role);
@@ -201,7 +218,7 @@ function openModal(o){return new Promise(resolve=>{
   const lab=document.createElement('label');lab.textContent=f.label;
   let inp;
   if(f.options){inp=document.createElement('select');
-   f.options.forEach(op=>{const e=document.createElement('option');e.value=op;e.textContent=METHODS.includes(op)?methodLabel(op):op;inp.appendChild(e)});}
+   f.options.forEach(op=>{const e=document.createElement('option');const val=typeof op==='object'?op.value:op;e.value=val;e.textContent=typeof op==='object'?op.label:(METHODS.includes(op)?methodLabel(op):op);inp.appendChild(e)});}
   else{inp=document.createElement('input');inp.type=f.type||'text';
    if(f.step)inp.step=f.step;if(f.min!==undefined)inp.min=f.min;
    if(f.type==='number')inp.inputMode='numeric';if(f.placeholder)inp.placeholder=f.placeholder;}
@@ -231,16 +248,17 @@ async function load(){
  $('pending').classList.add('hide');$('app').classList.remove('hide');$('nav').classList.remove('hide');
  $('who').textContent=(me.full_name||me.email)+' · '+me.role;
  $('nav-users').classList.toggle('hide',me.role!=='admin');
+ $('nav-finanzas').classList.toggle('hide',me.role!=='admin');
  const vend=me.role==='vendedora';
  ['nav-panel','nav-productos','nav-entradas'].forEach(id=>$(id).classList.toggle('hide',vend));
  $('mov-wrap').classList.toggle('hide',vend);
  if(vend)goView('vender');
  document.querySelectorAll('.partner').forEach(e=>e.classList.toggle('hide',!partner()));
- const [st,pr,sa,pu,mo,pf,iv,cl,ms,mi,rc]=await Promise.all([
+ const [st,pr,sa,pu,mo,pf,iv,cl,ms,mi,rc,ex]=await Promise.all([
   sb.from('inv_settings').select('*').eq('id',1).single(),
   sb.from('inv_products').select('*').eq('active',true).order('name'),
-  sb.from('inv_sales').select('*').order('created_at',{ascending:false}).limit(500),
-  partner()?sb.from('inv_purchases').select('*').order('created_at',{ascending:false}).limit(100):Promise.resolve({data:[]}),
+  sb.from('inv_sales').select('*').order('created_at',{ascending:false}).limit(2000),
+  partner()?sb.from('inv_purchases').select('*').order('created_at',{ascending:false}).limit(1000):Promise.resolve({data:[]}),
   sb.from('inv_movements').select('*').order('created_at',{ascending:false}).limit(200),
   sb.from('inv_profiles').select('*').order('created_at'),
   me.role==='admin'?sb.from('inv_invites').select('*'):Promise.resolve({data:[]}),
@@ -248,10 +266,11 @@ async function load(){
   sb.from('inv_mesas').select('*').order('created_at',{ascending:false}).limit(100),
   sb.from('inv_mesa_items').select('*').order('created_at'),
   sb.from('inv_payment_receipts').select('id,mesa_id,sale_id,created_by,created_at')
-   .order('created_at',{ascending:false}).limit(500)]);
+   .order('created_at',{ascending:false}).limit(500),
+  me.role==='admin'?sb.from('inv_expenses').select('*').order('expense_date',{ascending:false}).limit(500):Promise.resolve({data:[]})]);
  settings=st.data||null;
  if(st.data){$('biz').textContent=st.data.business_name;$('biz-name').value=st.data.business_name;document.title=st.data.business_name}
- products=pr.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];closures=cl.data||[];mesas=ms.data||[];mesaItems=mi.data||[];receipts=rc.data||[];
+ products=pr.data||[];sales=sa.data||[];purchases=pu.data||[];movements=mo.data||[];profiles=pf.data||[];invites=iv.data||[];closures=cl.data||[];mesas=ms.data||[];mesaItems=mi.data||[];receipts=rc.data||[];expenses=ex.data||[];
  render();
 }
 function period(days){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-days+1);
@@ -271,7 +290,7 @@ function render(){
   .map(([n,q])=>`<div class="prod"><span>${n}</span><b>${q} uds</b></div>`).join('')||'<p class="mut">Sin ventas aún.</p>';
  const methods=METHODS;
  $('cash').innerHTML=methods.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(today.filter(s=>s.payment_method===m).reduce((x,s)=>x+ +s.total,0))}</b></div>`).join('');
- renderShift();renderTopQuick();renderSaleList();renderMesas();renderProducts();renderBuys();renderHistory();renderUsers();renderClosures();
+ renderShift();renderTopQuick();renderSaleList();renderMesas();renderProducts();renderBuys();renderHistory();renderUsers();renderClosures();renderFinanzas();
 }
 function stockBadge(p){return p.stock===0?'<span class="badge out">agotado</span>':
  p.stock<=p.min_stock?`<span class="badge low">quedan ${p.stock}</span>`:`<span class="badge okb">${p.stock} uds</span>`}
@@ -590,6 +609,7 @@ function renderMesas(){
   ${items.map(i=>`<div class="prod"><span>${i.product_name} ×${i.qty}<br>
    <span class="mut">${money(i.unit_price)} c/u · ${meta(i.created_at,i.created_by,'Agregado')}</span></span>
    <span><b>${money(i.qty*+i.unit_price)}</b>
+   <button class="sec" onclick="editMesaItem('${i.id}')">✏️ Editar</button>
    <button class="danger" onclick="removeMesaItem('${i.id}')">Quitar</button></span></div>`).join('')
    ||'<p class="mut">Sin productos todavía.</p>'}
   <input placeholder="🔎 Buscar producto para esta mesa…" oninput="filterMesaProducts('${m.id}',this.value)">
@@ -598,6 +618,8 @@ function renderMesas(){
   <input id="mq-${m.id}" type="number" min="1" value="1" inputmode="numeric" style="max-width:90px"></div>
   <div class="row"><button class="sec" onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button>
   <button class="sec" onclick="repeatRound('${m.id}')" ${items.length?'':'disabled'}>🔁 Repetir ronda</button></div>
+  ${admin()?`<div class="row"><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa (admin)</button>
+  <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa (admin)</button></div>`:''}
   <div class="row"><button class="sec" onclick="mesaNote('${m.id}')">📝 Nota</button>
   <button class="sec" onclick="shareMesa('${m.id}')" ${items.length?'':'disabled'}>📤 Compartir cuenta</button></div>
   <div class="row"><button class="sec" onclick="showQr(${mesaTotal(m.id)},'${m.id}')" ${items.length?'':'disabled'}>📷 Mostrar QR de pago</button></div>
@@ -610,7 +632,9 @@ function renderMesas(){
   <span class="mut">${items.map(i=>i.product_name+' ×'+i.qty).join(', ')}</span><br>
   <span class="mut">Abierta ${fmtDate(m.created_at)} por ${who(m.created_by)} · cobrada ${fmtDate(m.closed_at)} por ${who(m.closed_by)}</span>
   ${m.note?`<br><span class="mut">📝 ${esc(m.note)}</span>`:''}</span>
-  <span><b>${money(m.total)}</b><br>${receiptBtnMesa(m)}</span></div></div>`}).join('')||'<p class="mut">Sin mesas cobradas todavía.</p>';
+  <span><b>${money(m.total)}</b><br>${receiptBtnMesa(m)}
+  ${admin()?`<br><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa</button>
+  <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa</button>`:''}</span></div></div>`}).join('')||'<p class="mut">Sin mesas cobradas todavía.</p>';
 }
 $('mesa-open').onclick=async()=>{
  const nombre=$('mesa-name').value.trim();
@@ -685,6 +709,162 @@ window.closeMesa=async mesaId=>{
  if(v.method==='qr')await askReceipt({mesaId,label:m.nombre,total});
  load()};
 
+window.editMesaItem=async itemId=>{
+ const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
+ const m=mesas.find(x=>x.id===i.mesa_id);
+ const v=await openModal({title:'Editar producto de la mesa',saveLabel:'Guardar corrección',
+  desc:(m?m.nombre+' · ':'')+'Si te equivocaste de cantidad o de producto, corrígelo aquí. El stock se ajusta solo.',
+  fields:[{name:'prod',label:'Producto',value:i.product_id,
+   options:products.map(p=>({value:p.id,label:p.name+' '+(p.presentation||'')+' · '+money(p.sale_price)+' · quedan '+p.stock}))},
+  {name:'qty',label:'Cantidad correcta (0 = quitar)',type:'number',min:'0',value:i.qty,required:true}]});
+ if(!v)return;
+ if(v.prod!==i.product_id){
+  const {error}=await sb.rpc('inv_replace_mesa_item',{p_item:itemId,p_product:v.prod});
+  if(error)return toast('⚠️ '+error.message);}
+ if(+v.qty!==i.qty){
+  const {error}=await sb.rpc('inv_update_mesa_item_qty',{p_item:itemId,p_qty:+v.qty});
+  if(error)return toast('⚠️ '+error.message);}
+ toast('✅ Mesa corregida');load()};
+window.adminEditMesa=async mesaId=>{
+ const m=mesas.find(x=>x.id===mesaId);if(!m||!admin())return;
+ const v=await openModal({title:'Editar mesa (admin)',saveLabel:'Guardar',
+  desc:'Mesa '+m.estado+' · abierta '+fmtDate(m.created_at)+' por '+who(m.created_by),
+  fields:[{name:'nombre',label:'Número o nombre de la mesa',value:m.nombre,required:true},
+  {name:'nota',label:'Nota',value:m.note||''}]});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_update_mesa',{p_mesa:mesaId,p_nombre:v.nombre,p_nota:v.nota});
+ toast(error?'⚠️ '+error.message:'✅ Mesa actualizada');if(!error)load()};
+window.adminDeleteMesa=async mesaId=>{
+ const m=mesas.find(x=>x.id===mesaId);if(!m||!admin())return;
+ const items=mesaItems.filter(i=>i.mesa_id===mesaId);
+ const total=m.estado==='abierta'?mesaTotal(mesaId):+m.total;
+ const v=await openModal({title:'Eliminar mesa (admin)',danger:true,saveLabel:'Sí, eliminar mesa',
+  desc:'¿Eliminar «'+m.nombre+'» ('+m.estado+', '+money(total)+')?\n'+
+   items.map(i=>i.product_name+' ×'+i.qty).join(', ')+'\n'+
+   (m.estado==='abierta'
+    ?'El stock de todos sus productos se devuelve.'
+    :'Se borran sus ventas asociadas y el stock vendido se devuelve. Queda registro de quién la eliminó.')});
+ if(!v)return;
+ const {error}=await sb.rpc('inv_admin_delete_mesa',{p_mesa:mesaId});
+ toast(error?'⚠️ '+error.message:'✅ Mesa eliminada, stock corregido');if(!error)load()};
+
+// --- Finanzas (solo administrador) -------------------------------------------
+const EXP_CATS={arriendo:'Arriendo',nomina:'Nómina',servicios:'Servicios',otros:'Otros'};
+window.setFinPeriod=p=>{finPeriod=p;renderFinanzas()};
+function finStart(){if(finPeriod==='todo')return null;
+ const d=new Date();d.setHours(0,0,0,0);
+ if(finPeriod==='semana')d.setDate(d.getDate()-6);
+ if(finPeriod==='mes')d.setDate(d.getDate()-29);
+ return d}
+function avgCosts(){const c={};
+ purchases.forEach(p=>{if(!c[p.product_id])c[p.product_id]={cost:0,units:0};
+  c[p.product_id].cost+=+p.total_cost;c[p.product_id].units+=p.total_units});
+ const out={};Object.entries(c).forEach(([id,v])=>out[id]=v.units?v.cost/v.units:0);
+ return out}
+function renderFinanzas(){
+ if(!admin())return;
+ const periods=[['hoy','Hoy'],['semana','Semana'],['mes','Mes'],['todo','Todo']];
+ $('fin-periods').innerHTML=periods.map(([k,l])=>
+  `<button class="${finPeriod===k?'':'sec'}" onclick="setFinPeriod('${k}')">${l}</button>`).join('');
+ const start=finStart(),inPer=ts=>!start||new Date(ts)>=start;
+ const ps=sales.filter(x=>x.status==='activa'&&inPer(x.created_at));
+ const pp=purchases.filter(x=>inPer(x.created_at));
+ const pe=expenses.filter(x=>!start||new Date(x.expense_date+'T12:00:00')>=start);
+ const avg=avgCosts();
+ const ventas=ps.reduce((a,x)=>a+ +x.total,0);
+ const costoVendido=ps.reduce((a,x)=>a+x.qty*(avg[x.product_id]||0),0);
+ const sinCosto=ps.filter(x=>!avg[x.product_id]).length;
+ const bruta=ventas-costoVendido,margen=ventas?bruta/ventas*100:0;
+ const inversion=pp.reduce((a,x)=>a+ +x.total_cost,0);
+ const invTotal=purchases.reduce((a,x)=>a+ +x.total_cost,0);
+ const unidadesCompradas=pp.reduce((a,x)=>a+x.total_units,0);
+ const gastos=pe.reduce((a,x)=>a+ +x.amount,0);
+ const neta=bruta-gastos;
+ const invCosto=products.reduce((a,p)=>a+p.stock*(avg[p.id]||0),0);
+ const invVenta=products.reduce((a,p)=>a+p.stock*+p.sale_price,0);
+ const fiados=ps.filter(x=>x.payment_method==='fiado').reduce((a,x)=>a+ +x.total,0);
+ const fiadosTotal=sales.filter(x=>x.status==='activa'&&x.payment_method==='fiado')
+  .reduce((a,x)=>a+ +x.total,0);
+ const porCobrar=mesas.filter(m=>m.estado==='abierta').reduce((a,m)=>a+mesaTotal(m.id),0);
+ const tickets=new Set(ps.map(x=>x.mesa_id||x.id)).size;
+ const ticket=tickets?ventas/tickets:0;
+ const by={};
+ ps.forEach(x=>{if(!by[x.product_id])by[x.product_id]={name:x.product_name,qty:0,ventas:0,costo:0};
+  const b=by[x.product_id];b.qty+=x.qty;b.ventas+=+x.total;b.costo+=x.qty*(avg[x.product_id]||0)});
+ const rows=Object.values(by).map(b=>({...b,ganancia:b.ventas-b.costo,
+  margen:b.ventas?(b.ventas-b.costo)/b.ventas*100:0})).sort((a,b)=>b.ganancia-a.ganancia);
+ const masRentable=rows[0],masVendido=[...rows].sort((a,b)=>b.qty-a.qty)[0];
+ const bajo=products.filter(p=>p.stock<=p.min_stock);
+ const equilibrio=gastos>0&&margen>0?gastos/(margen/100):0;
+ const card=(l,v,sub='')=>`<div class="card"><div class="lbl">${l}</div><div class="big">${v}</div>${sub?`<div class="mut">${sub}</div>`:''}</div>`;
+ $('fin-body').innerHTML=
+  `<p class="mut">Periodo: ${periods.find(x=>x[0]===finPeriod)[1]} · calculado de ventas, compras y gastos registrados · ${fmtDate(new Date().toISOString())}</p>
+  <div class="grid">
+   ${card('Inversión en mercancía',money(inversion),unidadesCompradas+' unidades compradas · acumulado '+money(invTotal))}
+   ${card('Ventas',money(ventas),ps.length+' registros · ticket promedio '+money(ticket))}
+   ${card('Costo de lo vendido',money(costoVendido),'costo promedio de compra por producto'+(sinCosto?' · '+sinCosto+' venta(s) sin costo registrado':''))}
+   ${card('Ganancia bruta',money(bruta),'margen '+margen.toFixed(1)+'% sobre ventas')}
+   ${card('Gastos del local',money(gastos),pe.length+' gasto(s) registrado(s) en el periodo')}
+   ${card('Ganancia neta',money(neta),gastos?'bruta menos gastos registrados':'sin gastos registrados: registra arriendo/nómina/servicios abajo')}
+   ${card('Inventario a costo',money(invCosto),'lo que vale el stock hoy a costo de compra')}
+   ${card('Inventario a precio de venta',money(invVenta),'ganancia potencial '+money(invVenta-invCosto))}
+   ${card('Fiados del periodo',money(fiados),'fiados acumulados '+money(fiadosTotal))}
+   ${card('Mesas abiertas por cobrar',money(porCobrar),mesas.filter(m=>m.estado==='abierta').length+' mesa(s) abiertas')}
+  </div>
+  <div class="card"><h2>Ventas vs inversión y equilibrio</h2>
+   <div class="prod"><span>Ventas del periodo</span><b>${money(ventas)}</b></div>
+   <div class="prod"><span>Inversión en mercancía del periodo</span><b>${money(inversion)}</b></div>
+   <div class="prod"><span>Diferencia ventas − inversión</span><b>${money(ventas-inversion)}</b></div>
+   ${gastos>0&&equilibrio?`<div class="prod"><span>Punto de equilibrio orientativo</span><b>${money(equilibrio)} en ventas</b></div>
+   <p class="mut">Con tu margen bruto de ${margen.toFixed(1)}%, necesitas vender ${money(equilibrio)} en el periodo para cubrir los gastos registrados (${money(gastos)}). Vas en ${money(ventas)} (${Math.min(999,ventas/equilibrio*100).toFixed(0)}%).</p>`
+   :'<p class="mut">Punto de equilibrio: registra los gastos del local (arriendo, nómina, servicios) y aquí se calcula cuánto debes vender para cubrirlos. Sin gastos registrados no se inventa ninguna cifra.</p>'}
+   <p class="mut">La ganancia bruta no incluye arriendo, nómina ni servicios salvo que estén registrados como gastos.</p></div>
+  <div class="card"><h2>Caja por método (periodo)</h2>
+   ${METHODS.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(ps.filter(x=>x.payment_method===m).reduce((a,x)=>a+ +x.total,0))}</b></div>`).join('')}</div>
+  <div class="card"><h2>Destacados y stock bajo</h2>
+   <div class="prod"><span>🏆 Más rentable</span><b>${masRentable?esc(masRentable.name)+' · '+money(masRentable.ganancia):'sin ventas'}</b></div>
+   <div class="prod"><span>🔥 Más vendido</span><b>${masVendido?esc(masVendido.name)+' · '+masVendido.qty+' uds':'sin ventas'}</b></div>
+   ${bajo.length?bajo.map(p=>`<div class="prod"><span>${esc(p.name)} ${esc(p.presentation||'')}</span>${stockBadge(p)}</div>`).join('')
+    :'<p class="mut">Sin productos en stock bajo. ✅</p>'}</div>
+  <div class="card"><h2>Ganancia por producto (periodo)</h2>
+   ${rows.length?'<table><tr><th>Producto</th><th>Uds</th><th>Ventas</th><th>Costo</th><th>Ganancia</th><th>Margen</th></tr>'+
+    rows.map(b=>`<tr><td>${esc(b.name)}</td><td>${b.qty}</td><td>${money(b.ventas)}</td><td>${money(b.costo)}</td><td><b>${money(b.ganancia)}</b></td><td>${b.margen.toFixed(1)}%</td></tr>`).join('')+'</table>'
+    :'<p class="mut">Sin ventas en este periodo.</p>'}</div>`;
+ $('exp-list').innerHTML=expenses.map(e=>`<div class="prod"><span><b>${esc(e.concept)}</b> · ${EXP_CATS[e.category]||e.category}<br>
+  <span class="mut">${e.expense_date} · ${meta(e.created_at,e.created_by)}</span></span>
+  <span><b>${money(e.amount)}</b><br>
+  <button class="sec" onclick="editExpense('${e.id}')">✏️ Editar</button>
+  <button class="danger" onclick="deleteExpense('${e.id}')">Eliminar</button></span></div>`).join('')
+  ||'<p class="mut">Sin gastos registrados todavía.</p>';
+ const d=$('exp-date');if(d&&!d.value)d.value=new Date().toISOString().slice(0,10);
+}
+$('exp-add').onclick=async()=>{
+ if(!admin())return toast('⚠️ Solo el administrador registra gastos');
+ const concept=$('exp-concept').value.trim(),amount=+$('exp-amount').value;
+ if(!concept||!amount||amount<=0)return toast('⚠️ Escribe concepto y un valor mayor que 0');
+ const {error}=await sb.from('inv_expenses').insert({category:$('exp-cat').value,concept,
+  amount,expense_date:$('exp-date').value||new Date().toISOString().slice(0,10),created_by:me.id});
+ toast(error?'⚠️ '+error.message:'✅ Gasto registrado');
+ if(!error){$('exp-concept').value='';$('exp-amount').value='';load()}};
+window.editExpense=async id=>{
+ const e=expenses.find(x=>x.id===id);if(!e||!admin())return;
+ const v=await openModal({title:'Editar gasto',desc:meta(e.created_at,e.created_by),
+  fields:[{name:'cat',label:'Categoría',value:e.category,
+   options:Object.entries(EXP_CATS).map(([value,label])=>({value,label}))},
+  {name:'concept',label:'Concepto',value:e.concept,required:true},
+  {name:'amount',label:'Valor $',type:'number',min:'1',value:e.amount,required:true},
+  {name:'date',label:'Fecha',type:'date',value:e.expense_date,required:true}]});
+ if(!v)return;
+ const {error}=await sb.from('inv_expenses').update({category:v.cat,concept:v.concept,
+  amount:+v.amount,expense_date:v.date,updated_by:me.id,updated_at:new Date().toISOString()}).eq('id',id);
+ toast(error?'⚠️ '+error.message:'✅ Gasto actualizado');if(!error)load()};
+window.deleteExpense=async id=>{
+ const e=expenses.find(x=>x.id===id);if(!e||!admin())return;
+ const v=await openModal({title:'Eliminar gasto',danger:true,saveLabel:'Eliminar',
+  desc:'¿Eliminar «'+e.concept+'» ('+money(e.amount)+', '+e.expense_date+')?'});
+ if(!v)return;
+ const {error}=await sb.from('inv_expenses').delete().eq('id',id);
+ toast(error?'⚠️ '+error.message:'✅ Gasto eliminado');if(!error)load()};
 
 // --- Pago por QR -------------------------------------------------------------
 window.showQr=(total,mesaId)=>{const mesa=mesas.find(x=>x.id===mesaId);const label=mesa?mesa.nombre:'';
