@@ -142,6 +142,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
   <input id="sale-search" placeholder="🔎 Buscar producto…">
   <p class="mut">Elige la cantidad. Con <b>🧾 Ver cuenta</b> el cliente revisa antes de pagar; con <b>💵 Cobrar</b> escoges el método y, si es efectivo, la app calcula el devuelto.</p>
   <div id="sale-list"></div>
+  <h2>⚡ Ventas rápidas recientes</h2><div id="quick-sales"></div>
  </section>
 
  <section data-view="productos" class="hide"><h2>Productos y stock</h2><div id="prod-list"></div>
@@ -177,7 +178,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 
  <section data-view="historial" class="hide">
   <h2>📒 Mis fiados de hoy</h2><div id="my-fiados"></div>
-  <h2>Ventas recientes</h2><div id="sales-list"></div>
+  <h2>Ventas recientes</h2><div class="row" id="history-filters"></div><div id="sales-list"></div>
   <div id="mov-wrap"><h2>Movimientos de inventario</h2><div id="mov-list"></div></div></section>
 
  <section data-view="finanzas" class="hide">
@@ -474,7 +475,7 @@ function render(){
   .map(x=>`<div class="prod">${prodName(x.id,esc(x.name))}<b>${x.qty} uds</b></div>`).join('')||'<p class="mut">Sin ventas aún.</p>';
  const methods=METHODS;
  $('cash').innerHTML=methods.map(m=>`<div class="prod"><span>${methodLabel(m)}</span><b>${money(today.filter(s=>s.payment_method===m).reduce((x,s)=>x+ +s.total,0))}</b></div>`).join('');
- renderShift();renderTopQuick();renderSaleList();renderMesas();renderProducts();renderBuys();renderHistory();renderUsers();renderClosures();renderFinanzas();
+ renderShift();renderTopQuick();renderSaleList();renderQuickSales();renderMesas();renderProducts();renderBuys();renderHistory();renderUsers();renderClosures();renderFinanzas();
 }
 function stockBadge(p){return p.stock===0?'<span class="badge out">agotado</span>':
  p.stock<=p.min_stock?`<span class="badge low">quedan ${p.stock}</span>`:`<span class="badge okb">${p.stock} uds</span>`}
@@ -570,11 +571,17 @@ window.sell=async id=>{
   detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)).join('\n'),
   onViewBill:()=>openSaleReceipt({...bill,onPay:null})});
  if(!pay)return;
- const {data,error}=await sb.rpc('inv_register_sale',
-  {p_product:id,p_qty:qty,p_method:pay.method,p_customer:pay.customer});
- if(error)return toast('⚠️ '+error.message);
- toast('✅ Venta registrada'+(pay.change!==null?' · devuelto '+money(pay.change):''));
- if(pay.method==='qr'&&data&&data.id)
+ let data,error;
+ try{({data,error}=await sb.rpc('inv_register_sale',
+  {p_product:id,p_qty:qty,p_method:pay.method,p_customer:pay.customer}))}
+ catch(e){error=e}
+ if(error)return toast('⚠️ No se registró la venta rápida: '+(error.message||error));
+ if(!data||!data.id)return toast('⚠️ La venta rápida no devolvió registro; revisa Historial antes de repetirla');
+ // Visible de inmediato en historial/turno aunque la recarga tarde o falle.
+ if(!sales.some(x=>x.id===data.id))sales.unshift({...data,mesa_id:data.mesa_id||null});
+ render();
+ toast('✅ Venta rápida registrada'+(pay.change!==null?' · devuelto '+money(pay.change):''));
+ if(pay.method==='qr')
   await askReceipt({saleId:data.id,label:p.name,total:data.total});
  await load();
  const receipt=data&&data.id?receiptFromSaleRow(data,p,pay.customer)
@@ -583,6 +590,26 @@ window.sell=async id=>{
  receipt.paidWith=pay.paidWith;receipt.change=pay.change;
  openSaleReceipt(receipt);
 };
+
+const isQuickSale=s=>!s.mesa_id;
+const saleKind=s=>isQuickSale(s)?'⚡ Venta rápida':'🪑 Mesa';
+const salePending=s=>String(s.id||'').startsWith('offline-');
+function saleActions(s){
+ return `${saleReceiptBtnSale(s)}${receiptBtnSale(s)}
+ ${s.status==='activa'&&partner()&&!salePending(s)?`<button class="danger" onclick="voidSale('${s.id}')">Anular</button>`:''}
+ ${admin()?`<button class="sec" onclick="editSale('${s.id}')">✏️ Editar</button>
+ <button class="danger" onclick="deleteSale('${s.id}')">Eliminar</button>`:''}`}
+function renderQuickSales(){
+ const box=$('quick-sales');if(!box)return;
+ const rows=sales.filter(isQuickSale).slice(0,20);
+ box.innerHTML=rows.length?rows.map(s=>`<div class="card prod"><span>${prodThumb(s.product_id,true)}
+  <b>${esc(s.product_name)}</b> ×${s.qty} · <span class="badge okb">⚡ Venta rápida</span>
+  ${salePending(s)?'<span class="badge low">📴 por sincronizar</span>':''}
+  ${s.status==='anulada'?'<span class="badge out">anulada</span>':''}<br>
+  <span class="mut">${fmtDate(s.created_at)} · por ${who(s.created_by)} · ${methodLabel(s.payment_method)}${s.customer?' · '+esc(s.customer):''}</span></span>
+  <span><b>${money(s.total)}</b><br>${saleActions(s)}</span></div>`).join('')
+ :'<p class="mut">Aún no hay ventas rápidas registradas.</p>';
+}
 function renderProducts(){
  $('prod-list').innerHTML=products.map(p=>`<div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b>
   <span class="mut">${esc(p.presentation||'')}</span><br>${money(p.sale_price)} · mínimo ${p.min_stock}<br>
@@ -696,16 +723,22 @@ window.deletePurchase=async id=>{const p=purchases.find(x=>x.id===id);if(!p)retu
  if(!v)return;
  const {error}=await sb.rpc('inv_admin_delete_purchase',{p_purchase:id});
  toast(error?'⚠️ '+error.message:'✅ Entrada eliminada y stock corregido');if(!error)await load()};
+let historyFilter='todas';
+window.setHistoryFilter=f=>{historyFilter=f;renderHistory()};
 function renderHistory(){
- $('sales-list').innerHTML='<table><tr><th>Fecha y hora</th><th>Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
-  sales.slice(0,60).map(s=>`<tr><td>${fmtDate(s.created_at)}
-  <br><span class="mut">por ${who(s.created_by)}</span></td><td>${prodName(s.product_id,esc(s.product_name)+(s.customer?' · '+esc(s.customer):''),true)}
-  ${s.status==='anulada'?'<br><span class="badge out">anulada: '+s.void_reason+'</span>':''}</td>
+ const filters=[['todas','Todas'],['rapidas','⚡ Ventas rápidas'],['mesas','🪑 Mesas']];
+ $('history-filters').innerHTML=filters.map(([k,l])=>
+  `<button class="${historyFilter===k?'':'sec'}" onclick="setHistoryFilter('${k}')">${l}</button>`).join('');
+ const rows=sales.filter(s=>historyFilter==='todas'||(historyFilter==='rapidas'?isQuickSale(s):!isQuickSale(s))).slice(0,200);
+ $('sales-list').innerHTML=rows.length?'<table><tr><th>Fecha y hora</th><th>Tipo / Producto</th><th>Cant</th><th>Total</th><th>Pago</th><th></th></tr>'+
+  rows.map(s=>`<tr><td>${fmtDate(s.created_at)}
+  <br><span class="mut">por ${who(s.created_by)}</span></td><td><span class="badge ${isQuickSale(s)?'okb':'low'}">${saleKind(s)}</span>
+  ${salePending(s)?'<span class="badge low">📴 por sincronizar</span>':''}<br>
+  ${prodName(s.product_id,esc(s.product_name)+(s.customer?' · '+esc(s.customer):''),true)}
+  ${s.status==='anulada'?'<br><span class="badge out">anulada: '+esc(s.void_reason||'')+'</span>':''}</td>
   <td>${s.qty}</td><td>${money(s.total)}</td><td>${methodLabel(s.payment_method)}</td>
-  <td>${saleReceiptBtnSale(s)}${receiptBtnSale(s)}
-  ${s.status==='activa'&&partner()?`<button class="danger" onclick="voidSale('${s.id}')">Anular</button>`:''}
-  ${admin()?`<button class="sec" onclick="editSale('${s.id}')">✏️ Editar</button>
-  <button class="danger" onclick="deleteSale('${s.id}')">Eliminar</button>`:''}</td></tr>`).join('')+'</table>';
+  <td>${saleActions(s)}</td></tr>`).join('')+'</table>'
+ :'<p class="mut">Sin ventas en este filtro todavía.</p>';
  $('mov-list').innerHTML=movements.slice(0,60).map(m=>{const pr=products.find(x=>x.id===m.product_id);
   return `<div class="prod"><span>${prodThumb(m.product_id,true)} ${esc(m.kind)} · ${esc(pr?pr.name:'')} ${m.reason?'· '+esc(m.reason):''}<br>
   <span class="mut">${meta(m.created_at,m.created_by)}</span></span>
@@ -718,6 +751,13 @@ window.editSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
   {name:'method',label:'Método de pago',value:s.payment_method,options:METHODS},
   {name:'cust',label:'Cliente (si es fiado)',value:s.customer||''}]});
  if(!v)return;
+ if(salePending(s)){const op=offlineQueue.find(o=>o.tempId===s.id&&o.rpc==='inv_register_sale');
+  if(!op)return toast('⚠️ Registro local no encontrado');
+  const p=products.find(x=>x.id===s.product_id),diff=+v.qty-s.qty;
+  if(diff>0&&(!p||p.stock<diff))return toast('⚠️ Sin stock suficiente para corregir');
+  if(p)p.stock-=diff;op.args.p_qty=+v.qty;op.args.p_method=v.method;op.args.p_customer=v.cust;
+  Object.assign(s,{qty:+v.qty,unit_price:+v.price,total:+v.qty*+v.price,payment_method:v.method,customer:v.cust});
+  await persistOffline();await saveSnapshot();render();return toast('✅ Venta rápida local corregida; se sincroniza al volver internet')}
  const {error}=await sb.rpc('inv_admin_update_sale',{p_sale:id,p_qty:+v.qty,p_unit_price:+v.price,
   p_method:v.method,p_customer:v.cust});
  toast(error?'⚠️ '+error.message:'✅ Venta corregida y stock ajustado');if(!error)await load()};
@@ -725,6 +765,10 @@ window.deleteSale=async id=>{const s=sales.find(x=>x.id===id);if(!s)return;
  const v=await openModal({title:'Eliminar venta',danger:true,saveLabel:'Eliminar',
   desc:`¿Eliminar la venta de ${s.product_name} ×${s.qty} (${money(s.total)})?${s.status==='activa'?' El stock subirá '+s.qty+' unidades.':''}`});
  if(!v)return;
+ if(salePending(s)){const p=products.find(x=>x.id===s.product_id);if(p&&s.status==='activa')p.stock+=s.qty;
+  offlineQueue=offlineQueue.filter(o=>!(o.tempId===s.id&&o.rpc==='inv_register_sale'));
+  sales=sales.filter(x=>x.id!==s.id);await persistOffline();await saveSnapshot();render();
+  return toast('✅ Venta rápida local eliminada y stock devuelto')}
  const {error}=await sb.rpc('inv_admin_delete_sale',{p_sale:id});
  toast(error?'⚠️ '+error.message:'✅ Venta eliminada');if(!error)await load()};
 function renderClosures(){
