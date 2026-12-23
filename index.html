@@ -521,7 +521,7 @@ function pickSelectedPanel(p,qty,inputId,oninput){
  if(!p)return `<div class="pick-selected"><span class="mut">👉 Toca una foto para seleccionar el producto.</span></div>`;
  return `<div class="pick-selected"><div class="prod"><span>${prodThumb(p)} <b>${esc(p.name)}</b> ${esc(p.presentation||'')}<br>
  <span class="mut">${money(p.sale_price)} · quedan ${p.stock}</span></span>
- <label style="max-width:110px">Cantidad<input class="pick-qty" id="${inputId}" type="number" min="1" max="${p.stock}" value="${esc(qty)}" placeholder="0" inputmode="numeric" oninput="${oninput}"></label></div></div>`}
+ <label style="max-width:110px">Cantidad<input class="pick-qty" id="${inputId}" type="number" min="0" max="${p.stock}" value="${esc(qty===''?'0':qty)}" placeholder="0" inputmode="numeric" oninput="${oninput}"></label></div></div>`}
 const receiptForMesa=id=>receipts.find(r=>r.mesa_id===id);
 const receiptForSale=id=>receipts.find(r=>r.sale_id===id);
 function receiptBtnMesa(m){if(m.payment_method!=='qr')return '';
@@ -992,7 +992,7 @@ window.validateMesaPick=mesaId=>{
  const ok=!!pr&&+pr.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=+pr.stock;
  if(btn){btn.disabled=!ok;
   btn.textContent=!pr?'👉 Primero toca un producto':
-   !(qty>=1)?'✏️ Escribe la cantidad para agregar':
+   !(qty>=1)?'✏️ Escribe la cantidad':
    qty>+pr.stock?'⚠️ Cantidad mayor que el stock ('+pr.stock+')':
    '➕ Agregar a la mesa · '+pr.name+' ×'+qty}
  return ok};
@@ -1000,9 +1000,8 @@ window.selectMesaProduct=(mesaId,productId)=>{
  const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
  const pr=products.find(x=>x.id===productId);
  if(!pr||+pr.stock===0)return toast('⚠️ Ese producto no tiene stock disponible');
- // La cantidad inicia vacía antes de elegir; al tocar deliberadamente un
- // producto queda en 1 para poder agregarlo sin un paso oculto.
- if(pick.id!==productId)pick.qty='1';pick.id=productId;renderMesas();
+ // Pedido de Jhon: al seleccionar, cantidad queda en 0 hasta que él la escriba.
+ if(pick.id!==productId)pick.qty='0';pick.id=productId;renderMesas();
  const input=$('mq-'+mesaId);if(input){input.focus();input.select()}};
 window.mesaQtyInput=(mesaId,v)=>{const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
  pick.qty=v;validateMesaPick(mesaId)};
