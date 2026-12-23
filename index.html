@@ -984,22 +984,41 @@ $('mesa-open').onclick=async()=>{
  toast(error?'⚠️ '+error.message:'✅ Mesa abierta: '+nombre);
  if(!error){$('mesa-name').value='';await load()}};
 window.validateMesaPick=mesaId=>{
- const pick=mesaPicks[mesaId]||{},btn=$('madd-'+mesaId);
+ const pick=mesaPicks[mesaId]||{},btn=$('madd-'+mesaId),input=$('mq-'+mesaId);
+ // Lee también el campo visible: algunos teclados móviles no disparan oninput
+ // igual y la cantidad quedaba vacía en memoria aunque se veía escrita.
+ if(input&&document.activeElement===input)pick.qty=input.value;
  const pr=products.find(x=>x.id===pick.id),qty=parseInt(pick.qty,10);
- const ok=!!pr&&pr.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=pr.stock;
- if(btn)btn.disabled=!ok;return ok};
+ const ok=!!pr&&+pr.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=+pr.stock;
+ if(btn){btn.disabled=!ok;
+  btn.textContent=!pr?'👉 Primero toca un producto':
+   !(qty>=1)?'✏️ Escribe la cantidad para agregar':
+   qty>+pr.stock?'⚠️ Cantidad mayor que el stock ('+pr.stock+')':
+   '➕ Agregar a la mesa · '+pr.name+' ×'+qty}
+ return ok};
 window.selectMesaProduct=(mesaId,productId)=>{
  const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
- const pr=products.find(x=>x.id===productId);if(!pr||pr.stock===0)return;
- if(pick.id!==productId)pick.qty='';pick.id=productId;renderMesas()};
+ const pr=products.find(x=>x.id===productId);
+ if(!pr||+pr.stock===0)return toast('⚠️ Ese producto no tiene stock disponible');
+ // La cantidad inicia vacía antes de elegir; al tocar deliberadamente un
+ // producto queda en 1 para poder agregarlo sin un paso oculto.
+ if(pick.id!==productId)pick.qty='1';pick.id=productId;renderMesas();
+ const input=$('mq-'+mesaId);if(input){input.focus();input.select()}};
 window.mesaQtyInput=(mesaId,v)=>{const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
  pick.qty=v;validateMesaPick(mesaId)};
 window.addMesaItem=async mesaId=>{
- const pick=mesaPicks[mesaId]||{},prod=pick.id,qty=parseInt(pick.qty,10);
+ const pick=mesaPicks[mesaId]||{},input=$('mq-'+mesaId);
+ if(input)pick.qty=input.value;
+ const prod=pick.id,qty=parseInt(pick.qty,10);
  if(!validateMesaPick(mesaId))return toast('⚠️ Toca la foto de un producto y escribe una cantidad de 1 o más');
- const {error}=await sb.rpc('inv_add_mesa_item',{p_mesa:mesaId,p_product:prod,p_qty:qty});
- toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');
- if(!error){mesaPicks[mesaId]={id:'',qty:'',q:''};await load()}};
+ const btn=$('madd-'+mesaId);if(btn){btn.disabled=true;btn.textContent='⏳ Agregando…'}
+ let error=null;
+ try{({error}=await sb.rpc('inv_add_mesa_item',{p_mesa:mesaId,p_product:prod,p_qty:qty}))}
+ catch(e){error=e}
+ if(error){validateMesaPick(mesaId);
+  return toast('⚠️ No se pudo agregar a la mesa: '+(error.message||error))}
+ toast('✅ Agregado a la mesa');
+ mesaPicks[mesaId]={id:'',qty:'',q:''};await load()};
 window.removeMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
  const v=await openModal({title:'Quitar de la mesa',danger:true,saveLabel:'Quitar',
