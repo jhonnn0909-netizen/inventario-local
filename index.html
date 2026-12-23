@@ -1,5 +1,10 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#160a3d"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="El Parche">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Disco Bar El Parche</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
@@ -86,10 +91,12 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 .pay-result .amount{font-size:40px;line-height:1.05;font-weight:900;color:#fff}
 .pay-confirm{width:100%;padding:16px;font-size:18px;margin-top:10px}
 @media(max-width:420px){.receipt-actions{grid-template-columns:1fr}.pay-methods{grid-template-columns:repeat(2,1fr)}.pay-total .amount{font-size:38px}}
+#offline-banner{position:sticky;top:64px;z-index:6;margin:10px 14px;padding:12px;border-radius:12px;background:#5a3b00;border:1px solid var(--gold);color:#fff;text-align:center}
+.install-btn{width:100%;margin:10px 0}
 </style></head><body>
 <header><div><h1><span class="crown">👑</span> <span id="biz">Disco Bar El Parche</span></h1><div class="mut" id="who"></div></div>
 <button class="sec hide" id="logout">Salir</button></header>
-<main>
+<div id="offline-banner" class="hide"></div><main>
 <section id="auth" class="card">
  <h2>Ingresar</h2>
  <label>Nombre (solo al registrarse)<input id="a-name" autocomplete="name"></label>
@@ -97,6 +104,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
  <label>Clave<input id="a-pass" type="password" autocomplete="current-password"></label>
  <div class="row"><button id="login">Entrar</button><button class="sec" id="signup">Crear cuenta</button></div>
  <p class="mut">El primer usuario registrado queda como <b>administrador</b>. Los demás deben ser autorizados antes por el admin con su correo y rol (socio o vendedora); si no, quedan pendientes sin acceso.</p>
+ <button class="sec install-btn" onclick="installApp()">📲 Instalar app en este teléfono</button>
  <p class="err" id="a-err"></p>
 </section>
 
@@ -104,6 +112,10 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
 <p>Tu cuenta existe pero aún no tiene rol. Pide al administrador que autorice tu correo como socio o vendedora y vuelve a entrar.</p></section>
 
 <div id="app" class="hide">
+ <button class="sec install-btn" onclick="installApp()">📲 Instalar app (Android / iPhone)</button>
+ <div class="card hide" id="offline-queue-card"><h2>📴 Registros guardados en este dispositivo</h2>
+ <p class="mut">Se sincronizan solos al volver internet, en el orden en que se hicieron.</p>
+ <div id="offline-queue"></div><button onclick="syncOfflineQueue()">🔄 Sincronizar ahora</button></div>
  <section data-view="panel">
   <div class="grid" id="stats"></div>
   <div class="card"><h2>⚠️ Alertas de resurtido</h2><div id="alerts"></div></div>
@@ -790,7 +802,7 @@ $('signup').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('
  options:{data:{full_name:$('a-name').value,app:'inventario'}}});
  $('a-err').textContent=error?error.message:(data.session?'':'Cuenta creada: revisa tu correo para confirmar y luego entra.');
  if(data.session)await load()};
-$('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
+$('logout').onclick=async()=>{try{await kvSet('snapshot',null)}catch(e){} await sb.auth.signOut();location.reload()};
 let pendingProductImage=null;
 async function productFileChosen(file,previewId,removeId,onData){
  if(!file)return;
@@ -1601,6 +1613,215 @@ $('sale-receipt-print').onclick=()=>{
   '<img src="'+img+'" onload="window.print()">');
  w.document.close()};
 
+
+// --- PWA instalable + offline (ventas/mesas) ---------------------------------
+const OFFLINE_RPCS=new Set(['inv_open_mesa','inv_add_mesa_item','inv_remove_mesa_item',
+ 'inv_set_mesa_note','inv_repeat_mesa_round','inv_update_mesa_item_qty',
+ 'inv_replace_mesa_item','inv_close_mesa','inv_register_sale','inv_add_payment_receipt']);
+let offlineQueue=[],offlineIdMap={},offlineSyncing=false,deferredInstall=null;
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:(r&3|8)).toString(16)});
+const isTempId=id=>String(id||'').startsWith('offline-');
+const netErr=e=>/fetch|network|offline|failed to fetch|load failed/i.test(String(e&&e.message||e||''));
+function idb(){return new Promise((res,rej)=>{if(!window.indexedDB)return rej(new Error('sin IndexedDB'));
+ const r=indexedDB.open('el-parche-offline',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('kv');
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function kvGet(k){try{const db=await idb();return await new Promise((res,rej)=>{
+ const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+ catch(e){try{return JSON.parse(localStorage.getItem('elparche-'+k))}catch(_){return null}}}
+async function kvSet(k,v){try{const db=await idb();await new Promise((res,rej)=>{
+ const q=db.transaction('kv','readwrite').objectStore('kv').put(v,k);q.onsuccess=res;q.onerror=()=>rej(q.error)})}
+ catch(e){try{localStorage.setItem('elparche-'+k,JSON.stringify(v))}catch(_){}}}
+async function persistOffline(){await kvSet('queue',offlineQueue);await kvSet('idmap',offlineIdMap);updateOfflineUI()}
+async function saveSnapshot(){if(!me)return;await kvSet('snapshot',{savedAt:new Date().toISOString(),me,products,
+ inactiveProducts,sales,purchases,movements,profiles,closures,mesas,mesaItems,receipts,expenses,settings,currentView})}
+function applySnapshot(s){if(!s||!s.me)return false;
+ ({me,products,inactiveProducts,sales,purchases,movements,profiles,closures,mesas,mesaItems,receipts,expenses,settings}=s);
+ invites=[];currentView=s.currentView||'vender';
+ $('auth').classList.add('hide');$('pending').classList.add('hide');
+ $('app').classList.remove('hide');$('nav').classList.remove('hide');$('logout').classList.remove('hide');
+ $('who').textContent=(me.full_name||me.email)+' · '+me.role+' · sin conexión';
+ $('nav-users').classList.toggle('hide',me.role!=='admin');
+ $('nav-finanzas').classList.toggle('hide',me.role!=='admin');
+ const vend=me.role==='vendedora';
+ ['nav-panel','nav-productos','nav-entradas'].forEach(id=>$(id).classList.toggle('hide',vend));
+ $('mov-wrap').classList.toggle('hide',vend);
+ if(settings){$('biz').textContent=settings.business_name;$('biz-name').value=settings.business_name;document.title=settings.business_name}
+ document.querySelectorAll('.partner').forEach(e=>e.classList.toggle('hide',!partner()));
+ render();goView(vend&&!['vender','historial'].includes(currentView)?'vender':currentView,false);
+ updateOfflineUI();return true}
+function opLabel(op){return {inv_open_mesa:'Abrir mesa',inv_add_mesa_item:'Agregar a mesa',
+ inv_remove_mesa_item:'Quitar de mesa',inv_set_mesa_note:'Nota de mesa',inv_repeat_mesa_round:'Repetir ronda',
+ inv_update_mesa_item_qty:'Corregir cantidad',inv_replace_mesa_item:'Cambiar producto',
+ inv_close_mesa:'Cobrar mesa',inv_register_sale:'Venta rápida',inv_add_payment_receipt:'Foto comprobante QR'}[op.rpc]||op.rpc}
+function updateOfflineUI(){const b=$('offline-banner');if(!b)return;
+ const pend=offlineQueue.filter(o=>['pendiente','incierto','conflicto'].includes(o.status));
+ b.classList.toggle('hide',navigator.onLine&&!pend.length);
+ b.innerHTML=(!navigator.onLine?'📴 <b>Sin conexión.</b> Puedes seguir vendiendo; se guarda en este dispositivo. ':
+  pend.length?'🔄 <b>Hay registros por sincronizar.</b> ':'')+
+  (pend.length?`<b>${pend.length} pendiente(s)</b> · <button class="mini" onclick="syncOfflineQueue()">Sincronizar ahora</button>`:'');
+ const card=$('offline-queue-card');if(!card)return;
+ card.classList.toggle('hide',!offlineQueue.length);
+ $('offline-queue').innerHTML=offlineQueue.map(o=>`<div class="prod"><span>${esc(opLabel(o))} · ${esc(o.detail||'')}<br>
+  <span class="mut">${fmtDate(o.created_at)} · por ${who(o.created_by)} · estado: <b>${esc(o.status)}</b>${o.error?'<br>⚠️ '+esc(o.error):''}</span></span>
+  ${partner()&&o.status!=='pendiente'?`<span><button class="sec mini" onclick="retryOfflineOp('${o.id}')">Reintentar</button>
+  <button class="danger mini" onclick="discardOfflineOp('${o.id}')">Descartar</button></span>`:''}</div>`).join('')}
+window.retryOfflineOp=async id=>{const o=offlineQueue.find(x=>x.id===id);if(!o||!partner())return;
+ o.status='pendiente';o.error='';o.uncertain=false;await persistOffline();syncOfflineQueue()};
+window.discardOfflineOp=async id=>{if(!partner())return;
+ offlineQueue=offlineQueue.filter(x=>x.id!==id);await persistOffline();
+ toast('🗑️ Registro local descartado');if(navigator.onLine)await originalLoad()};
+function localError(message){return{data:null,error:{message}}}
+function optimistic(op){const a=op.args,now=op.created_at;
+ const prod=id=>products.find(p=>p.id===id);
+ if(op.rpc==='inv_open_mesa'){
+  if(mesas.some(m=>m.estado==='abierta'&&m.nombre.toLowerCase()===a.p_nombre.toLowerCase()))
+   return localError('Ya hay una mesa abierta con ese nombre');
+  const m={id:op.tempId,nombre:a.p_nombre,estado:'abierta',note:'',total:0,payment_method:null,
+   customer:'',created_by:me.id,created_at:now,closed_by:null,closed_at:null};
+  mesas.unshift(m);return{data:m,error:null}}
+ if(op.rpc==='inv_add_mesa_item'){const p=prod(a.p_product),m=mesas.find(x=>x.id===a.p_mesa);
+  if(!p||!m||m.estado!=='abierta')return localError('La mesa no está abierta');
+  if(p.stock<a.p_qty)return localError('Sin stock suficiente de '+p.name+': quedan '+p.stock);
+  p.stock-=a.p_qty;let i=mesaItems.find(x=>x.mesa_id===a.p_mesa&&x.product_id===p.id&&+x.unit_price===+p.sale_price);
+  if(i){i.qty+=a.p_qty;op.tempId=i.id;op.meta={expectedQty:i.qty}}
+  else{i={id:op.tempId,mesa_id:a.p_mesa,product_id:p.id,product_name:p.name,qty:a.p_qty,
+   unit_price:+p.sale_price,created_by:me.id,created_at:now};mesaItems.push(i);op.meta={expectedQty:i.qty}}
+  return{data:i,error:null}}
+ if(op.rpc==='inv_remove_mesa_item'){const i=mesaItems.find(x=>x.id===a.p_item);if(!i)return localError('Producto de mesa no existe');
+  const p=prod(i.product_id);if(p)p.stock+=i.qty;mesaItems=mesaItems.filter(x=>x.id!==a.p_item);
+  return{data:'quitado',error:null}}
+ if(op.rpc==='inv_set_mesa_note'){const m=mesas.find(x=>x.id===a.p_mesa);if(!m)return localError('La mesa no existe');
+  m.note=a.p_note;return{data:m,error:null}}
+ if(op.rpc==='inv_repeat_mesa_round'){const items=mesaItems.filter(x=>x.mesa_id===a.p_mesa);
+  for(const i of items){const p=prod(i.product_id);if(!p||p.stock<i.qty)
+   return localError('Sin stock suficiente para repetir la ronda')}
+  op.meta={expected:Object.fromEntries(items.map(i=>[i.id,i.qty*2]))};
+  items.forEach(i=>{prod(i.product_id).stock-=i.qty;i.qty*=2});return{data:'ronda repetida',error:null}}
+ if(op.rpc==='inv_update_mesa_item_qty'){const i=mesaItems.find(x=>x.id===a.p_item);if(!i)return localError('Producto de mesa no existe');
+  const p=prod(i.product_id),diff=a.p_qty-i.qty;
+  if(diff>0&&(!p||p.stock<diff))return localError('Sin stock suficiente');
+  if(p)p.stock-=diff;if(a.p_qty===0)mesaItems=mesaItems.filter(x=>x.id!==a.p_item);else i.qty=a.p_qty;
+  return{data:'cantidad corregida',error:null}}
+ if(op.rpc==='inv_replace_mesa_item'){const i=mesaItems.find(x=>x.id===a.p_item),np=prod(a.p_product);
+  if(!i||!np)return localError('Producto no disponible');if(np.stock<i.qty)return localError('Sin stock suficiente de '+np.name);
+  const opd=prod(i.product_id);if(opd)opd.stock+=i.qty;np.stock-=i.qty;
+  i.product_id=np.id;i.product_name=np.name;i.unit_price=+np.sale_price;return{data:'producto corregido',error:null}}
+ if(op.rpc==='inv_close_mesa'){const m=mesas.find(x=>x.id===a.p_mesa);if(!m||m.estado!=='abierta')
+   return localError('La mesa no está abierta');
+  const items=mesaItems.filter(x=>x.mesa_id===a.p_mesa);if(!items.length)return localError('La mesa está vacía');
+  m.estado='cerrada';m.payment_method=a.p_method;m.customer=a.p_customer||'';m.total=mesaTotal(a.p_mesa);
+  m.closed_by=me.id;m.closed_at=now;
+  items.forEach(i=>sales.unshift({id:'offline-sale-'+uuid(),mesa_id:m.id,product_id:i.product_id,
+   product_name:i.product_name,qty:i.qty,unit_price:+i.unit_price,total:i.qty*+i.unit_price,
+   payment_method:a.p_method,customer:m.nombre+(a.p_customer?' · '+a.p_customer:''),status:'activa',
+   created_by:me.id,created_at:now}));
+  return{data:m,error:null}}
+ if(op.rpc==='inv_register_sale'){const p=prod(a.p_product);if(!p)return localError('Producto no disponible');
+  if(p.stock<a.p_qty)return localError('Sin stock suficiente de '+p.name+': quedan '+p.stock);
+  p.stock-=a.p_qty;const s={id:op.tempId,mesa_id:null,product_id:p.id,product_name:p.name,qty:a.p_qty,
+   unit_price:+p.sale_price,total:a.p_qty*+p.sale_price,payment_method:a.p_method,
+   customer:a.p_customer||'',status:'activa',created_by:me.id,created_at:now};
+  sales.unshift(s);return{data:s,error:null}}
+ if(op.rpc==='inv_add_payment_receipt')return{data:'foto guardada local',error:null}
+ return localError('Operación no disponible sin conexión')}
+async function queueOffline(rpc,args,uncertain=false){
+ const op={id:uuid(),rpc,args:JSON.parse(JSON.stringify(args)),tempId:'offline-'+uuid(),
+  created_at:new Date().toISOString(),created_by:me?me.id:null,status:uncertain?'incierto':'pendiente',
+  uncertain,attempts:0,error:'',detail:''};
+ const m=mesas.find(x=>x.id===args.p_mesa),p=products.find(x=>x.id===args.p_product);
+ op.detail=(m?m.nombre+' ':'')+(p?p.name+' ×'+(args.p_qty||1):'')+(args.p_nombre||'');
+ const r=optimistic(op);if(r.error)return r;
+ offlineQueue.push(op);await persistOffline();await saveSnapshot();render();
+ toast('📴 Guardado en este dispositivo; se sincroniza al volver internet');
+ return r}
+const originalRpc=sb.rpc.bind(sb);
+sb.rpc=async(name,args={})=>{
+ if(!OFFLINE_RPCS.has(name))return originalRpc(name,args);
+ if(!navigator.onLine)return queueOffline(name,args);
+ try{const r=await originalRpc(name,args);
+  if(r.error&&netErr(r.error))return queueOffline(name,args,true);
+  return r}catch(e){if(netErr(e))return queueOffline(name,args,true);throw e}};
+const resolveId=id=>offlineIdMap[id]||id;
+function resolvedArgs(op){const a={...op.args};
+ ['p_mesa','p_item','p_product','p_sale'].forEach(k=>{if(a[k])a[k]=resolveId(a[k])});return a}
+async function reconcile(op){const a=resolvedArgs(op),since=new Date(new Date(op.created_at)-120000).toISOString();
+ try{
+  if(op.rpc==='inv_open_mesa'){const{data}=await sb.from('inv_mesas').select('*')
+   .eq('nombre',a.p_nombre).eq('created_by',op.created_by).gte('created_at',since);
+   if(data&&data[0]){offlineIdMap[op.tempId]=data[0].id;return true}}
+  if(op.rpc==='inv_register_sale'){const{data}=await sb.from('inv_sales').select('*')
+   .eq('product_id',a.p_product).eq('qty',a.p_qty).eq('payment_method',a.p_method)
+   .eq('created_by',op.created_by).gte('created_at',since);
+   if(data&&data[0]){offlineIdMap[op.tempId]=data[0].id;return true}}
+  if(op.rpc==='inv_close_mesa'){const{data}=await sb.from('inv_mesas').select('*').eq('id',a.p_mesa).single();
+   return !!(data&&data.estado==='cerrada')}
+  if(op.rpc==='inv_set_mesa_note'){const{data}=await sb.from('inv_mesas').select('*').eq('id',a.p_mesa).single();
+   return !!(data&&(data.note||'')===(a.p_note||''))}
+  if(op.rpc==='inv_add_mesa_item'){const{data}=await sb.from('inv_mesa_items').select('*')
+   .eq('mesa_id',a.p_mesa).eq('product_id',a.p_product);
+   const i=(data||[])[0];if(i&&i.qty>=(op.meta?.expectedQty||a.p_qty)){offlineIdMap[op.tempId]=i.id;return true}}
+  if(['inv_remove_mesa_item','inv_update_mesa_item_qty','inv_replace_mesa_item'].includes(op.rpc)){
+   const{data}=await sb.from('inv_mesa_items').select('*').eq('id',a.p_item);
+   const i=(data||[])[0];
+   if(op.rpc==='inv_remove_mesa_item')return !i;
+   if(op.rpc==='inv_update_mesa_item_qty')return a.p_qty===0?!i:!!(i&&i.qty===a.p_qty);
+   return !i||i.product_id===a.p_product}
+  if(op.rpc==='inv_add_payment_receipt'){const q=sb.from('inv_payment_receipts').select('id');
+   const{data}=await(a.p_mesa?q.eq('mesa_id',a.p_mesa):q.eq('sale_id',a.p_sale));return !!(data&&data[0])}
+  if(op.rpc==='inv_repeat_mesa_round'){const{data}=await sb.from('inv_mesa_items').select('*').eq('mesa_id',a.p_mesa);
+   return Object.entries(op.meta?.expected||{}).every(([id,q])=>{
+    const i=(data||[]).find(x=>x.id===resolveId(id));return i&&i.qty>=q})}
+ }catch(e){}
+ return false}
+window.syncOfflineQueue=async function(){if(offlineSyncing||!navigator.onLine||!me)return;
+ offlineSyncing=true;let changed=false;
+ try{for(const op of [...offlineQueue]){
+   if(op.created_by&&op.created_by!==me.id)continue;
+   if(op.status==='conflicto')break;
+   if(op.uncertain){if(await reconcile(op)){offlineQueue=offlineQueue.filter(x=>x.id!==op.id);changed=true;continue}
+    op.status='conflicto';op.error='No se pudo confirmar si ya se guardó en el servidor; revisa antes de reintentar para no duplicar.';
+    changed=true;break}
+   const a=resolvedArgs(op);
+   if(Object.values(a).some(v=>isTempId(v))){op.status='conflicto';
+    op.error='Depende de un registro anterior que aún no sincronizó.';changed=true;break}
+   op.attempts++;let r;
+   try{r=await originalRpc(op.rpc,a)}catch(e){r={error:e}}
+   if(r.error){if(netErr(r.error)){op.status='incierto';op.uncertain=true;
+      op.error='La conexión se cortó al sincronizar; se verificará antes de reintentar.'}
+     else{op.status='conflicto';op.error=r.error.message||String(r.error)}
+    changed=true;break}
+   if(r.data&&r.data.id&&op.tempId)offlineIdMap[op.tempId]=r.data.id;
+   offlineQueue=offlineQueue.filter(x=>x.id!==op.id);changed=true;await persistOffline();
+  }}finally{offlineSyncing=false;await persistOffline();
+  if(changed&&navigator.onLine&&!offlineQueue.some(o=>o.status==='pendiente'))await originalLoad();
+  updateOfflineUI()}};
+const originalRender=render;
+render=function(){originalRender();updateOfflineUI();saveSnapshot()};
+const originalLoad=load;
+load=async function(){await offlineReady;const snap=await kvGet('snapshot');
+ if(!navigator.onLine&&snap&&applySnapshot(snap))return;
+ try{await originalLoad()}catch(e){if(snap&&applySnapshot(snap))return;throw e}
+ if($('app').classList.contains('hide')&&snap&&
+  Object.keys(localStorage).some(k=>k.includes('-auth-token'))&&applySnapshot(snap))return;
+ await saveSnapshot();updateOfflineUI();
+ if(navigator.onLine&&offlineQueue.length)syncOfflineQueue()};
+window.addEventListener('online',()=>{updateOfflineUI();toast('✅ Volvió internet; sincronizando…');load()});
+window.addEventListener('offline',()=>{updateOfflineUI();toast('📴 Sin conexión: puedes seguir vendiendo')});
+window.installApp=async()=>{if(deferredInstall){deferredInstall.prompt();
+  await deferredInstall.userChoice;deferredInstall=null;updateInstallBtn();return}
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ await openModal({title:'📲 Instalar Disco Bar El Parche',saveLabel:'Entendido',
+  desc:ios?'En iPhone/iPad abre esta página en Safari, toca Compartir (cuadro con flecha) y luego «Añadir a pantalla de inicio». Queda como una app y funciona sin internet después de abrirla una vez con conexión.'
+   :'En Android toca el menú ⋮ del navegador y «Instalar app» o «Añadir a pantalla de inicio». Después de abrirla una vez con conexión, funciona también sin internet.'})};
+function updateInstallBtn(){const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+ document.querySelectorAll('.install-btn').forEach(b=>b.classList.toggle('hide',!!standalone))}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;updateInstallBtn()});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;updateInstallBtn();toast('✅ App instalada')});
+if('serviceWorker' in navigator)window.addEventListener('load',()=>
+ navigator.serviceWorker.register('service-worker.js').catch(()=>{}));
+const offlineReady=(async()=>{offlineQueue=await kvGet('queue')||[];offlineIdMap=await kvGet('idmap')||{};
+ updateOfflineUI();updateInstallBtn()})();
 
 load();
 </script></body></html>
