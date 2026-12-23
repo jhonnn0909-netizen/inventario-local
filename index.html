@@ -41,6 +41,19 @@ button:disabled{opacity:.38;cursor:not-allowed;box-shadow:none;filter:grayscale(
 .pick-qty{border:2px solid var(--neon)!important;text-align:center;font-weight:900;color:var(--gold2)!important}
 .pick-actions{margin-top:16px!important;padding-top:12px;border-top:1px dashed var(--line)}
 .qty-actions{margin-top:10px}
+.pick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;max-height:430px;overflow-y:auto;padding:3px;margin:8px 0}
+.pick-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;min-height:158px;padding:10px 8px;text-align:center;background:linear-gradient(160deg,#241763,#12073a);border:2px solid var(--line);color:var(--ink);box-shadow:none}
+.pick-card .pthumb{width:76px;height:76px;min-width:76px;border-radius:14px;font-size:30px}
+.pick-card .pick-name{font-size:15px;line-height:1.15;color:#fff}
+.pick-card .pick-meta{font-size:13px;color:var(--mut);line-height:1.25}
+.pick-card .pick-price{color:var(--gold2);font-weight:900}
+.pick-card.selected{border-color:var(--gold);background:linear-gradient(160deg,#4a2b00,#2a1668);box-shadow:0 0 0 2px #ffc21f66,0 0 20px #c93bff77}
+.pick-card.selected::after{content:"✓ SELECCIONADO";position:absolute;top:6px;right:6px;background:var(--gold);color:#241000;border-radius:99px;padding:2px 7px;font-size:10px;font-weight:900}
+.pick-card:disabled{opacity:.45}
+.pick-empty{grid-column:1/-1;text-align:center;padding:18px}
+.pick-selected{border:2px solid var(--gold);border-radius:14px;padding:11px;background:#0d0830;margin:10px 0}
+.pick-selected .pthumb{width:64px;height:64px;min-width:64px;border-radius:13px;font-size:26px}
+@media(min-width:700px){.pick-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;overflow-x:auto;z-index:5;
  background:linear-gradient(90deg,#12073a,#1d0b57,#0a1e5e);border-top:2px solid var(--gold);box-shadow:0 -4px 20px #8b3dff44}
 nav button{flex:1;background:none;color:var(--mut);border:0;border-radius:0;padding:13px 6px;font-size:13px;white-space:nowrap;box-shadow:none}
@@ -146,7 +159,7 @@ button.mini{padding:8px 10px;font-size:13px;margin:2px}
   <h2>Vender rápido (sin mesa)</h2>
   <div id="top-quick"></div>
   <input id="sale-search" placeholder="🔎 Buscar producto…">
-  <p class="mut">Elige la cantidad. Con <b>🧾 Ver cuenta</b> el cliente revisa antes de pagar; con <b>💵 Cobrar</b> escoges el método y, si es efectivo, la app calcula el devuelto.</p>
+  <p class="mut">Toca la <b>foto del producto</b> para seleccionarlo, escribe la cantidad y cobra. Con <b>🧾 Ver cuenta</b> el cliente revisa antes de pagar.</p>
   <div id="sale-list"></div>
   <h2>⚡ Ventas rápidas recientes</h2><div id="quick-sales"></div>
  </section>
@@ -497,6 +510,18 @@ function prodThumb(ref,small=false){
  return `<span class="${cls} pthumbph" aria-hidden="true">${initial}</span>`}
 const prodName=(ref,label,small=false)=>
  `<span class="pname">${prodThumb(ref,small)}<span>${label}</span></span>`;
+const mesaPicks={},quickPick={id:'',qty:''};
+function pickCard(p,selected,onclick){
+ return `<button type="button" class="pick-card${selected?' selected':''}" aria-pressed="${selected}" ${p.stock===0?'disabled':''} onclick="${onclick}">
+ ${prodThumb(p)}<span class="pick-name"><b>${esc(p.name)}</b></span>
+ <span class="pick-meta">${esc(p.presentation||'')}</span>
+ <span class="pick-price">${money(p.sale_price)}</span>
+ <span>${stockBadge(p)}</span></button>`}
+function pickSelectedPanel(p,qty,inputId,oninput){
+ if(!p)return `<div class="pick-selected"><span class="mut">👉 Toca una foto para seleccionar el producto.</span></div>`;
+ return `<div class="pick-selected"><div class="prod"><span>${prodThumb(p)} <b>${esc(p.name)}</b> ${esc(p.presentation||'')}<br>
+ <span class="mut">${money(p.sale_price)} · quedan ${p.stock}</span></span>
+ <label style="max-width:110px">Cantidad<input class="pick-qty" id="${inputId}" type="number" min="1" max="${p.stock}" value="${esc(qty)}" placeholder="0" inputmode="numeric" oninput="${oninput}"></label></div></div>`}
 const receiptForMesa=id=>receipts.find(r=>r.mesa_id===id);
 const receiptForSale=id=>receipts.find(r=>r.sale_id===id);
 function receiptBtnMesa(m){if(m.payment_method!=='qr')return '';
@@ -539,30 +564,37 @@ function renderTopQuick(){
   .forEach(x=>{by[x.product_id]=(by[x.product_id]||0)+x.qty});
  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,6)
   .map(([id,q])=>({p:products.find(x=>x.id===id),q})).filter(x=>x.p);
- $('top-quick').innerHTML=top.length?'<p class="mut">⭐ Tus más vendidos (toca para buscarlo):</p>'+
+ $('top-quick').innerHTML=top.length?'<p class="mut">⭐ Tus más vendidos (toca para seleccionarlo):</p>'+
   top.map(({p,q})=>`<button class="chip" onclick="quickSearch('${p.id}')">${prodThumb(p,true)}${esc(p.name)} · ${q}</button>`).join(''):'';
 }
-window.quickSearch=id=>{const p=products.find(x=>x.id===id);if(!p)return;
- $('sale-search').value=p.name;renderSaleList();$('sale-search').scrollIntoView({behavior:'smooth',block:'center'})};
+window.quickSearch=id=>{const p=products.find(x=>x.id===id);if(!p||p.stock===0)return;
+ quickPick.id=id;quickPick.qty='';$('sale-search').value='';renderSaleList();
+ $('sale-list').scrollIntoView({behavior:'smooth',block:'center'})};
+window.selectQuickProduct=id=>{const p=products.find(x=>x.id===id);if(!p||p.stock===0)return;
+ if(quickPick.id!==id)quickPick.qty='';quickPick.id=id;renderSaleList()};
+window.quickQtyInput=v=>{quickPick.qty=v;validateQuickPick()};
+window.validateQuickPick=()=>{const p=products.find(x=>x.id===quickPick.id),qty=parseInt(quickPick.qty,10);
+ const ok=!!p&&p.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=p.stock;
+ if($('qv-quick'))$('qv-quick').disabled=!ok;if($('qs-quick'))$('qs-quick').disabled=!ok;return ok};
 function renderSaleList(){
  const q=($('sale-search').value||'').toLowerCase();
- $('sale-list').innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>`
- <div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b> <span class="mut">${esc(p.presentation||'')}</span><br>
- ${money(p.sale_price)} · ${stockBadge(p)}</div>
- <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">0</b>
- <button class="sec" ${p.stock===0?'disabled':''} onclick="chg('${p.id}',1)">+</button></div>
- <div class="row qty-actions"><button class="sec" id="qv-${p.id}" disabled onclick="viewQuickBill('${p.id}')">🧾 Ver cuenta</button>
- <button id="qs-${p.id}" disabled onclick="sell('${p.id}')">💵 Cobrar</button></div></div>`).join('')
- ||'<p class="mut">Crea el primer producto en Productos.</p>';
+ const list=products.filter(p=>(p.name+' '+(p.presentation||'')).toLowerCase().includes(q));
+ const sel=products.find(p=>p.id===quickPick.id);
+ $('sale-list').innerHTML=`<label class="pick-label">👉 Producto a seleccionar</label>
+ <div class="pick-grid">${list.map(p=>pickCard(p,p.id===quickPick.id,`selectQuickProduct('${p.id}')`)).join('')
+  ||'<div class="pick-empty mut">No hay productos con esa búsqueda.</div>'}</div>
+ ${pickSelectedPanel(sel,quickPick.qty,'quick-qty','quickQtyInput(this.value)')}
+ <div class="row qty-actions"><button class="sec" id="qv-quick" disabled onclick="viewQuickBill(quickPick.id)">🧾 Ver cuenta</button>
+ <button id="qs-quick" disabled onclick="sell(quickPick.id)">💵 Cobrar</button></div>`;
+ validateQuickPick();
 }
-window.chg=(id,d)=>{const e=$('q-'+id),p=products.find(x=>x.id===id);if(!e)return;
- const qty=Math.min(p?p.stock:0,Math.max(0,(+e.textContent||0)+d));e.textContent=qty;
- const ok=!!p&&p.stock>0&&qty>=1;
- if($('qv-'+id))$('qv-'+id).disabled=!ok;
- if($('qs-'+id))$('qs-'+id).disabled=!ok};
+window.chg=(id,d)=>{if(quickPick.id!==id)selectQuickProduct(id);
+ const p=products.find(x=>x.id===id);if(!p)return;
+ const qty=Math.min(p.stock,Math.max(0,(parseInt(quickPick.qty,10)||0)+d));
+ quickPick.qty=qty?String(qty):'';renderSaleList()};
 function quickReceipt(id,pending=false){
  const p=products.find(x=>x.id===id);if(!p)return null;
- const qty=+$('q-'+id).textContent||0;
+ const qty=id===quickPick.id?(parseInt(quickPick.qty,10)||0):0;
  if(qty<1)return null;
  return {id:'venta-rapida-'+id,fecha:new Date().toISOString(),mesa:'Venta rápida',
   cliente:'',atendio:me.id,method:pending?null:'efectivo',pending,
@@ -579,7 +611,7 @@ window.sell=async id=>{
  const bill=quickReceipt(id,true);if(!bill)return toast('⚠️ Elige una cantidad de 1 o más');
  const qty=bill.items[0].qty,total=bill.total;
  const pay=await openPayment({title:'venta rápida',total,
-  detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)).join('\n'),
+  detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)+(i.hora?' · 🕐 '+fmtDate(i.hora):'')).join('\n'),
   onViewBill:()=>openSaleReceipt({...bill,onPay:null})});
  if(!pay)return;
  let data,error;
@@ -590,7 +622,7 @@ window.sell=async id=>{
  if(!data||!data.id)return toast('⚠️ La venta rápida no devolvió registro; revisa Historial antes de repetirla');
  // Visible de inmediato en historial/turno aunque la recarga tarde o falle.
  if(!sales.some(x=>x.id===data.id))sales.unshift({...data,mesa_id:data.mesa_id||null});
- render();
+ quickPick.id='';quickPick.qty='';render();
  toast('✅ Venta rápida registrada'+(pay.change!==null?' · devuelto '+money(pay.change):''));
  if(pay.method==='qr')
   await askReceipt({saleId:data.id,label:p.name,total:data.total});
@@ -899,11 +931,13 @@ $('csv').onclick=()=>{const rows=[['fecha','registrado_por','producto','cantidad
  ...sales.map(s=>[fmtDate(s.created_at),who(s.created_by),s.product_name,s.qty,s.unit_price,s.total,s.payment_method,s.customer,s.status])];
  const blob=new Blob([rows.map(r=>r.map(x=>`"${String(x??'').replaceAll('"','""')}"`).join(',')).join('\n')],{type:'text/csv'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ventas.csv';a.click()};
-function mesaTotal(id){return mesaItems.filter(i=>i.mesa_id===id).reduce((a,i)=>a+i.qty*+i.unit_price,0)}
+function mesaItemsOf(id){return mesaItems.filter(i=>i.mesa_id===id)
+ .sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)))}
+function mesaTotal(id){return mesaItemsOf(id).reduce((a,i)=>a+i.qty*+i.unit_price,0)}
 function renderMesas(){
  const open=mesas.filter(m=>m.estado==='abierta');
  $('mesas-list').innerHTML=open.map(m=>{
-  const items=mesaItems.filter(i=>i.mesa_id===m.id);
+  const items=mesaItemsOf(m.id);
   return `<div class="card"><div class="prod"><b>🪑 ${m.nombre}</b><b>${money(mesaTotal(m.id))}</b></div>
   <p class="mut">Abierta el ${fmtDate(m.created_at)} · atiende ${who(m.created_by)}</p>
   ${m.note?`<p>📝 ${esc(m.note)}</p>`:''}
@@ -913,14 +947,15 @@ function renderMesas(){
    <button class="sec" onclick="editMesaItem('${i.id}')">✏️ Editar</button>
    <button class="danger" onclick="removeMesaItem('${i.id}')">Quitar</button></span></div>`).join('')
    ||'<p class="mut">Sin productos todavía.</p>'}
-  <input placeholder="🔎 Buscar producto para esta mesa…" oninput="filterMesaProducts('${m.id}',this.value)">
-  <label class="pick-label" for="mp-${m.id}">👉 Producto a seleccionar</label>
-  <div class="row"><select class="pick-select" id="mp-${m.id}" onchange="mesaProdPreview('${m.id}')">
-   <option value="" selected>👉 Producto a seleccionar</option>${products.map(p=>
-   `<option value="${p.id}" ${p.stock===0?'disabled':''}>${esc(p.name)} ${esc(p.presentation||'')} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('')}</select>
-  <input class="pick-qty" id="mq-${m.id}" type="number" min="1" value="" placeholder="0" inputmode="numeric" style="max-width:90px" oninput="validateMesaPick('${m.id}')"></div>
-  <div id="mpimg-${m.id}"><span class="mut">Elige un producto y escribe la cantidad para habilitar «Agregar».</span></div>
-  <div class="row pick-actions"><button id="madd-${m.id}" disabled onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button></div>
+  ${(()=>{const pick=mesaPicks[m.id]||(mesaPicks[m.id]={id:'',qty:'',q:''});
+   const list=products.filter(p=>(p.name+' '+(p.presentation||'')).toLowerCase().includes((pick.q||'').toLowerCase()));
+   const sel=products.find(p=>p.id===pick.id);
+   return `<input placeholder="🔎 Buscar producto para esta mesa…" value="${esc(pick.q||'')}" oninput="filterMesaProducts('${m.id}',this.value)">
+  <div class="pick-label">👉 Producto a seleccionar</div>
+  <div class="pick-grid" id="mpgrid-${m.id}">${list.map(p=>pickCard(p,p.id===pick.id,`selectMesaProduct('${m.id}','${p.id}')`)).join('')
+   ||'<div class="pick-empty mut">No hay productos con esa búsqueda.</div>'}</div>
+  <div id="mpimg-${m.id}">${pickSelectedPanel(sel,pick.qty,'mq-'+m.id,`mesaQtyInput('${m.id}',this.value)`)}</div>
+  <div class="row pick-actions"><button id="madd-${m.id}" disabled onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button></div>`})()}
   <div class="row" style="margin-top:10px"><button class="sec" onclick="repeatRound('${m.id}')" ${items.length?'':'disabled'}>🔁 Repetir ronda</button></div>
   ${admin()?`<div class="row"><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa (admin)</button>
   <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa (admin)</button></div>`:''}
@@ -930,11 +965,12 @@ function renderMesas(){
   <button class="sec" onclick="showQr(${mesaTotal(m.id)},'${m.id}')" ${items.length?'':'disabled'}>📷 Mostrar QR de pago</button></div>
   <button style="width:100%" onclick="closeMesa('${m.id}')" ${items.length?'':'disabled'}>💵 Cobrar mesa · ${money(mesaTotal(m.id))}</button></div>`}).join('')
   ||'<p class="mut">No hay mesas abiertas.</p>';
+ open.forEach(m=>validateMesaPick(m.id));
  const closed=mesas.filter(m=>m.estado==='cerrada'&&(partner()||m.closed_by===me.id||m.created_by===me.id)).slice(0,15);
  $('mesas-closed').innerHTML=closed.map(m=>{
-  const items=mesaItems.filter(i=>i.mesa_id===m.id);
+  const items=mesaItemsOf(m.id);
   return `<div class="card"><div class="prod"><span><b>🪑 ${m.nombre}</b> · ${methodLabel(m.payment_method)}${m.customer?' · '+m.customer:''}<br>
-  <span class="mut">${items.map(i=>prodThumb(i.product_id,true)+' '+esc(i.product_name)+' ×'+i.qty).join(' · ')}</span><br>
+  ${items.map(i=>`<span class="mut">${prodThumb(i.product_id,true)} ${esc(i.product_name)} ×${i.qty} · ${money(i.qty*+i.unit_price)} · ${meta(i.created_at,i.created_by,'Pedido')}</span>`).join('<br>')}<br>
   <span class="mut">Abierta ${fmtDate(m.created_at)} por ${who(m.created_by)} · cobrada ${fmtDate(m.closed_at)} por ${who(m.closed_by)}</span>
   ${m.note?`<br><span class="mut">📝 ${esc(m.note)}</span>`:''}</span>
   <span><b>${money(m.total)}</b><br>${saleReceiptBtnMesa(m)}${receiptBtnMesa(m)}
@@ -948,18 +984,22 @@ $('mesa-open').onclick=async()=>{
  toast(error?'⚠️ '+error.message:'✅ Mesa abierta: '+nombre);
  if(!error){$('mesa-name').value='';await load()}};
 window.validateMesaPick=mesaId=>{
- const sel=$('mp-'+mesaId),q=$('mq-'+mesaId),btn=$('madd-'+mesaId);
- if(!sel||!q||!btn)return false;
- const pr=products.find(x=>x.id===sel.value),qty=parseInt(q.value,10);
+ const pick=mesaPicks[mesaId]||{},btn=$('madd-'+mesaId);
+ const pr=products.find(x=>x.id===pick.id),qty=parseInt(pick.qty,10);
  const ok=!!pr&&pr.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=pr.stock;
- btn.disabled=!ok;return ok};
+ if(btn)btn.disabled=!ok;return ok};
+window.selectMesaProduct=(mesaId,productId)=>{
+ const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
+ const pr=products.find(x=>x.id===productId);if(!pr||pr.stock===0)return;
+ if(pick.id!==productId)pick.qty='';pick.id=productId;renderMesas()};
+window.mesaQtyInput=(mesaId,v)=>{const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
+ pick.qty=v;validateMesaPick(mesaId)};
 window.addMesaItem=async mesaId=>{
- const sel=$('mp-'+mesaId),q=$('mq-'+mesaId);
- const prod=sel?sel.value:'',qty=q?parseInt(q.value,10):0;
- if(!validateMesaPick(mesaId))return toast('⚠️ Elige «Producto a seleccionar» y una cantidad de 1 o más');
+ const pick=mesaPicks[mesaId]||{},prod=pick.id,qty=parseInt(pick.qty,10);
+ if(!validateMesaPick(mesaId))return toast('⚠️ Toca la foto de un producto y escribe una cantidad de 1 o más');
  const {error}=await sb.rpc('inv_add_mesa_item',{p_mesa:mesaId,p_product:prod,p_qty:qty});
  toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');
- if(!error){if(sel)sel.value='';if(q)q.value='';mesaProdPreview(mesaId);await load()}};
+ if(!error){mesaPicks[mesaId]={id:'',qty:'',q:''};await load()}};
 window.removeMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
  const v=await openModal({title:'Quitar de la mesa',danger:true,saveLabel:'Quitar',
@@ -967,16 +1007,15 @@ window.removeMesaItem=async itemId=>{
  if(!v)return;
  const {error}=await sb.rpc('inv_remove_mesa_item',{p_item:itemId});
  toast(error?'⚠️ '+error.message:'✅ Quitado, stock devuelto');if(!error)await load()};
-window.filterMesaProducts=(mesaId,q)=>{const sel=$('mp-'+mesaId);if(!sel)return;
- const cur=sel.value;q=q.toLowerCase();
- sel.innerHTML='<option value="">👉 Producto a seleccionar</option>'+products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>
-  `<option value="${p.id}" ${p.stock===0?'disabled':''}>${esc(p.name)} ${esc(p.presentation||'')} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('');
- sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';mesaProdPreview(mesaId)};
-window.mesaProdPreview=mesaId=>{const sel=$('mp-'+mesaId),box=$('mpimg-'+mesaId);
- if(!sel||!box)return;const pr=products.find(x=>x.id===sel.value);
- box.innerHTML=pr?prodName(pr,'<b>'+esc(pr.name)+'</b> '+esc(pr.presentation||''),true)
-  :'<span class="mut">Elige un producto y escribe la cantidad para habilitar «Agregar».</span>';
+window.filterMesaProducts=(mesaId,q)=>{const pick=mesaPicks[mesaId]||(mesaPicks[mesaId]={id:'',qty:'',q:''});
+ pick.q=q;const grid=$('mpgrid-'+mesaId);if(!grid)return;
+ const list=products.filter(p=>(p.name+' '+(p.presentation||'')).toLowerCase().includes(q.toLowerCase()));
+ if(pick.id&&!list.some(p=>p.id===pick.id)){pick.id='';pick.qty='';
+  const box=$('mpimg-'+mesaId);if(box)box.innerHTML=pickSelectedPanel(null,'','mq-'+mesaId,`mesaQtyInput('${mesaId}',this.value)`)}
+ grid.innerHTML=list.map(p=>pickCard(p,p.id===pick.id,`selectMesaProduct('${mesaId}','${p.id}')`)).join('')
+  ||'<div class="pick-empty mut">No hay productos con esa búsqueda.</div>';
  validateMesaPick(mesaId)};
+window.mesaProdPreview=mesaId=>validateMesaPick(mesaId);
 window.mesaNote=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
  const v=await openModal({title:'Nota de '+m.nombre,desc:'Ej. cumpleaños, pagan por separado, sin hielo…',
   fields:[{name:'note',label:'Nota (déjala vacía para borrarla)',value:m.note||''}]});
@@ -984,16 +1023,19 @@ window.mesaNote=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return
  const {error}=await sb.rpc('inv_set_mesa_note',{p_mesa:mesaId,p_note:v.note});
  toast(error?'⚠️ '+error.message:'✅ Nota guardada');if(!error)await load()};
 window.repeatRound=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
- const items=mesaItems.filter(i=>i.mesa_id===mesaId);
+ const items=mesaItemsOf(mesaId),groups={};
+ items.forEach(i=>{const k=i.product_id+'|'+i.unit_price;
+  if(!groups[k])groups[k]={name:i.product_name,qty:0};groups[k].qty+=i.qty});
  const v=await openModal({title:'Repetir ronda · '+m.nombre,saveLabel:'Repetir ronda',
-  desc:'Se agrega otra vez: '+items.map(i=>i.product_name+' ×'+i.qty).join(', ')+
-   ' ('+money(mesaTotal(mesaId))+'). El stock se descuenta.'});
+  desc:'Se agrega otra vez como líneas nuevas separadas, con su hora: '+
+   Object.values(groups).map(i=>i.name+' ×'+i.qty).join(', ')+
+   ' ('+money(mesaTotal(mesaId))+'). No se suma a los pedidos anteriores y el stock se descuenta.'});
  if(!v)return;
  const {error}=await sb.rpc('inv_repeat_mesa_round',{p_mesa:mesaId});
  toast(error?'⚠️ '+error.message:'✅ Ronda repetida');if(!error)await load()};
-function mesaText(m){const items=mesaItems.filter(i=>i.mesa_id===m.id);
+function mesaText(m){const items=mesaItemsOf(m.id);
  return `👑 Disco Bar El Parche — ${m.nombre}\n`+
-  items.map(i=>`${i.product_name} ×${i.qty} = ${money(i.qty*+i.unit_price)}`).join('\n')+
+  items.map(i=>`${i.product_name} ×${i.qty} = ${money(i.qty*+i.unit_price)} · 🕐 ${fmtDate(i.created_at)}`).join('\n')+
   (m.note?`\n📝 ${m.note}`:'')+`\nTotal: ${money(mesaTotal(m.id))}\n${fmtDate(new Date().toISOString())} · atiende ${who(m.created_by)}`}
 window.shareMesa=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
  const text=mesaText(m);
@@ -1005,11 +1047,11 @@ window.shareMesa=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)retur
  try{await navigator.clipboard.writeText(text);toast('✅ Cuenta copiada, pégala donde quieras')}
  catch(e){toast('⚠️ No se pudo copiar; usa WhatsApp')}};
 function mesaBill(m,pending=false){
- const items=mesaItems.filter(i=>i.mesa_id===m.id);
+ const items=mesaItemsOf(m.id);
  return {id:m.id,fecha:new Date().toISOString(),mesa:m.nombre,cliente:'',
   atendio:me.id,method:pending?null:m.payment_method,pending,total:mesaTotal(m.id),
   items:items.map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,
-   unit:+i.unit_price,total:i.qty*+i.unit_price}))};
+   unit:+i.unit_price,total:i.qty*+i.unit_price,hora:i.created_at,por:i.created_by}))};
 }
 window.viewMesaBill=mesaId=>{
  const m=mesas.find(x=>x.id===mesaId);if(!m)return;
@@ -1060,7 +1102,7 @@ window.adminEditMesa=async mesaId=>{
  toast(error?'⚠️ '+error.message:'✅ Mesa actualizada');if(!error)await load()};
 window.adminDeleteMesa=async mesaId=>{
  const m=mesas.find(x=>x.id===mesaId);if(!m||!admin())return;
- const items=mesaItems.filter(i=>i.mesa_id===mesaId);
+ const items=mesaItemsOf(mesaId);
  const total=m.estado==='abierta'?mesaTotal(mesaId):+m.total;
  const v=await openModal({title:'Eliminar mesa (admin)',danger:true,saveLabel:'Sí, eliminar mesa',
   desc:'¿Eliminar «'+m.nombre+'» ('+m.estado+', '+money(total)+')?\n'+
@@ -1445,8 +1487,9 @@ function saleReceiptBtnSale(s){
  if(!canSaleReceipt(s.created_by))return '';
  return `<button class="sec mini" onclick="showSaleSaleReceipt('${s.id}')">🧾 Recibo</button>`}
 function receiptFromMesa(m){
- let items=mesaItems.filter(i=>i.mesa_id===m.id)
-  .map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,unit:+i.unit_price,total:i.qty*+i.unit_price}));
+ let items=mesaItemsOf(m.id)
+  .map(i=>({productId:i.product_id,name:i.product_name,qty:i.qty,unit:+i.unit_price,
+   total:i.qty*+i.unit_price,hora:i.created_at,por:i.created_by}));
  if(!items.length)items=sales.filter(x=>x.mesa_id===m.id)
   .map(x=>({productId:x.product_id,name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}));
  return {id:m.id,fecha:m.closed_at||m.created_at,mesa:m.nombre,cliente:m.customer||'',
@@ -1472,7 +1515,8 @@ window.showSaleSaleReceipt=id=>{
   return openSaleReceipt({id:s.mesa_id,fecha:s.created_at,mesa:parts[0]||'Mesa',
    cliente:parts.slice(1).join(' · '),atendio:s.created_by,method:s.payment_method,
    total:group.reduce((a,x)=>a+ +x.total,0),
-   items:group.map(x=>({productId:x.product_id,name:x.product_name,qty:x.qty,unit:+x.unit_price,total:+x.total}))});}
+   items:group.map(x=>({productId:x.product_id,name:x.product_name,qty:x.qty,unit:+x.unit_price,
+    total:+x.total,hora:x.created_at,por:x.created_by}))});}
  openSaleReceipt(receiptFromSaleRow(s))};
 function pickReceiptMsg(exclude){
  let msg=RECEIPT_MESSAGES[Math.floor(Math.random()*RECEIPT_MESSAGES.length)];
@@ -1487,7 +1531,7 @@ function receiptText(r,msg){
   (r.mesa?'Mesa: '+r.mesa:''),
   (r.cliente?'Cliente: '+r.cliente:''),
   'Atendió: '+who(r.atendio),'',
-  ...r.items.map(i=>`${i.name} ×${i.qty} · ${money(i.unit)} c/u = ${money(i.total)}`),'',
+  ...r.items.map(i=>`${i.name} ×${i.qty} · ${money(i.unit)} c/u = ${money(i.total)}${i.hora?' · 🕐 '+fmtDate(i.hora):''}`),'',
   'TOTAL'+(r.pending?' A PAGAR':'')+': '+money(r.total),
   (r.pending?'Estado: POR PAGAR':'Método de pago: '+methodLabel(r.method)),
   (r.paidWith!==null&&r.paidWith!==undefined?'Cliente pagó con: '+money(r.paidWith):''),
@@ -1522,7 +1566,7 @@ function drawSaleReceipt(r,msg,imgs={}){
   metaRows.push(['Cliente pagó con',money(r.paidWith)]);
  if(r.change!==null&&r.change!==undefined)
   metaRows.push(['Devuelto',money(r.change)]);
- const itemsH=itemLines.reduce((a,l)=>a+Math.max(58,l.length*46+14),0);
+ const itemsH=r.items.reduce((a,i,idx)=>a+Math.max(58,itemLines[idx].length*46+14)+(i.hora?36:0),0);
  const H=560+metaRows.length*54+120+itemsH+230+msgLines.length*52+190;
  const c=document.createElement('canvas');c.width=W;c.height=H;
  const x=c.getContext('2d');
@@ -1570,7 +1614,7 @@ function drawSaleReceipt(r,msg,imgs={}){
  x.textAlign='right';x.fillText('PRECIO',pad+735,y);x.fillText('SUBTOTAL',W-pad,y);
  y+=26;line(y,'#8b3dff');y+=58;
  r.items.forEach((i,idx)=>{
-  const lines=itemLines[idx],rowH=Math.max(58,lines.length*46+14);
+  const lines=itemLines[idx],rowH=Math.max(58,lines.length*46+14)+(i.hora?36:0);
   const img=i.productId?imgs[i.productId]:null,ty=y-42;
   x.save();x.beginPath();
   if(x.roundRect)x.roundRect(pad,ty,64,64,14);else x.rect(pad,ty,64,64);
@@ -1584,6 +1628,8 @@ function drawSaleReceipt(r,msg,imgs={}){
   if(x.roundRect)x.roundRect(pad,ty,64,64,14);else x.rect(pad,ty,64,64);x.stroke();
   x.font='600 38px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#f4f6ff';x.textAlign='left';
   lines.forEach((l,j)=>x.fillText(l,pad+84,y+j*46));
+  if(i.hora){x.font='600 30px system-ui,Segoe UI,Roboto,sans-serif';x.fillStyle='#a9b2e0';
+   x.fillText('🕐 '+fmtDate(i.hora),pad+84,y+lines.length*46)}
   x.textAlign='center';x.fillText('×'+i.qty,pad+545,y);
   x.textAlign='right';x.fillText(money(i.unit),pad+735,y);
   x.fillStyle='#ffffff';x.font='800 38px system-ui,Segoe UI,Roboto,sans-serif';
@@ -1750,21 +1796,30 @@ function optimistic(op){const a=op.args,now=op.created_at;
  if(op.rpc==='inv_add_mesa_item'){const p=prod(a.p_product),m=mesas.find(x=>x.id===a.p_mesa);
   if(!p||!m||m.estado!=='abierta')return localError('La mesa no está abierta');
   if(p.stock<a.p_qty)return localError('Sin stock suficiente de '+p.name+': quedan '+p.stock);
-  p.stock-=a.p_qty;let i=mesaItems.find(x=>x.mesa_id===a.p_mesa&&x.product_id===p.id&&+x.unit_price===+p.sale_price);
-  if(i){i.qty+=a.p_qty;op.tempId=i.id;op.meta={expectedQty:i.qty}}
-  else{i={id:op.tempId,mesa_id:a.p_mesa,product_id:p.id,product_name:p.name,qty:a.p_qty,
-   unit_price:+p.sale_price,created_by:me.id,created_at:now};mesaItems.push(i);op.meta={expectedQty:i.qty}}
-  return{data:i,error:null}}
+  p.stock-=a.p_qty;
+  const i={id:op.tempId,mesa_id:a.p_mesa,product_id:p.id,product_name:p.name,qty:a.p_qty,
+   unit_price:+p.sale_price,created_by:me.id,created_at:now};
+  op.meta={expectedCount:mesaItems.filter(x=>x.mesa_id===a.p_mesa).length+1};
+  mesaItems.push(i);return{data:i,error:null}}
  if(op.rpc==='inv_remove_mesa_item'){const i=mesaItems.find(x=>x.id===a.p_item);if(!i)return localError('Producto de mesa no existe');
   const p=prod(i.product_id);if(p)p.stock+=i.qty;mesaItems=mesaItems.filter(x=>x.id!==a.p_item);
   return{data:'quitado',error:null}}
  if(op.rpc==='inv_set_mesa_note'){const m=mesas.find(x=>x.id===a.p_mesa);if(!m)return localError('La mesa no existe');
   m.note=a.p_note;return{data:m,error:null}}
- if(op.rpc==='inv_repeat_mesa_round'){const items=mesaItems.filter(x=>x.mesa_id===a.p_mesa);
-  for(const i of items){const p=prod(i.product_id);if(!p||p.stock<i.qty)
+ if(op.rpc==='inv_repeat_mesa_round'){const items=mesaItemsOf(a.p_mesa);
+  if(!items.length)return localError('La mesa está vacía: no hay ronda que repetir');
+  const groups={};items.forEach(i=>{const k=i.product_id+'|'+i.unit_price;
+   if(!groups[k])groups[k]={...i,qty:0};groups[k].qty+=i.qty});
+  const round=Object.values(groups);
+  for(const i of round){const p=prod(i.product_id);if(!p||p.stock<i.qty)
    return localError('Sin stock suficiente para repetir la ronda')}
-  op.meta={expected:Object.fromEntries(items.map(i=>[i.id,i.qty*2]))};
-  items.forEach(i=>{prod(i.product_id).stock-=i.qty;i.qty*=2});return{data:'ronda repetida',error:null}}
+  op.meta={expectedCount:items.length+round.length,
+   expectedQty:items.reduce((x,i)=>x+i.qty,0)*2};
+  round.forEach(i=>{prod(i.product_id).stock-=i.qty;
+   mesaItems.push({id:'offline-'+uuid(),mesa_id:a.p_mesa,product_id:i.product_id,
+    product_name:i.product_name,qty:i.qty,unit_price:+i.unit_price,
+    created_by:me.id,created_at:now})});
+  return{data:'ronda repetida',error:null}}
  if(op.rpc==='inv_update_mesa_item_qty'){const i=mesaItems.find(x=>x.id===a.p_item);if(!i)return localError('Producto de mesa no existe');
   const p=prod(i.product_id),diff=a.p_qty-i.qty;
   if(diff>0&&(!p||p.stock<diff))return localError('Sin stock suficiente');
@@ -1776,7 +1831,7 @@ function optimistic(op){const a=op.args,now=op.created_at;
   i.product_id=np.id;i.product_name=np.name;i.unit_price=+np.sale_price;return{data:'producto corregido',error:null}}
  if(op.rpc==='inv_close_mesa'){const m=mesas.find(x=>x.id===a.p_mesa);if(!m||m.estado!=='abierta')
    return localError('La mesa no está abierta');
-  const items=mesaItems.filter(x=>x.mesa_id===a.p_mesa);if(!items.length)return localError('La mesa está vacía');
+  const items=mesaItemsOf(a.p_mesa);if(!items.length)return localError('La mesa está vacía');
   m.estado='cerrada';m.payment_method=a.p_method;m.customer=a.p_customer||'';m.total=mesaTotal(a.p_mesa);
   m.closed_by=me.id;m.closed_at=now;
   items.forEach(i=>sales.unshift({id:'offline-sale-'+uuid(),mesa_id:m.id,product_id:i.product_id,
@@ -1826,8 +1881,10 @@ async function reconcile(op){const a=resolvedArgs(op),since=new Date(new Date(op
   if(op.rpc==='inv_set_mesa_note'){const{data}=await sb.from('inv_mesas').select('*').eq('id',a.p_mesa).single();
    return !!(data&&(data.note||'')===(a.p_note||''))}
   if(op.rpc==='inv_add_mesa_item'){const{data}=await sb.from('inv_mesa_items').select('*')
-   .eq('mesa_id',a.p_mesa).eq('product_id',a.p_product);
-   const i=(data||[])[0];if(i&&i.qty>=(op.meta?.expectedQty||a.p_qty)){offlineIdMap[op.tempId]=i.id;return true}}
+   .eq('mesa_id',a.p_mesa).order('created_at',{ascending:false});
+   const rows=data||[],i=rows.find(x=>x.product_id===a.p_product&&x.qty===a.p_qty&&
+    x.created_by===op.created_by&&x.created_at>=since);
+   if(i&&rows.length>=(op.meta?.expectedCount||1)){offlineIdMap[op.tempId]=i.id;return true}}
   if(['inv_remove_mesa_item','inv_update_mesa_item_qty','inv_replace_mesa_item'].includes(op.rpc)){
    const{data}=await sb.from('inv_mesa_items').select('*').eq('id',a.p_item);
    const i=(data||[])[0];
@@ -1837,8 +1894,9 @@ async function reconcile(op){const a=resolvedArgs(op),since=new Date(new Date(op
   if(op.rpc==='inv_add_payment_receipt'){const q=sb.from('inv_payment_receipts').select('id');
    const{data}=await(a.p_mesa?q.eq('mesa_id',a.p_mesa):q.eq('sale_id',a.p_sale));return !!(data&&data[0])}
   if(op.rpc==='inv_repeat_mesa_round'){const{data}=await sb.from('inv_mesa_items').select('*').eq('mesa_id',a.p_mesa);
-   return Object.entries(op.meta?.expected||{}).every(([id,q])=>{
-    const i=(data||[]).find(x=>x.id===resolveId(id));return i&&i.qty>=q})}
+   const rows=data||[];
+   return rows.length>=(op.meta?.expectedCount||0)&&
+    rows.reduce((x,i)=>x+i.qty,0)>=(op.meta?.expectedQty||0)}
  }catch(e){}
  return false}
 window.syncOfflineQueue=async function(){if(offlineSyncing||!navigator.onLine||!me)return;
