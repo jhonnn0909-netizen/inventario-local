@@ -34,7 +34,13 @@ button{background:linear-gradient(90deg,#1463ff,var(--violet) 60%,var(--magenta)
 button:active{transform:translateY(1px)}
 button.sec{background:#241763;color:var(--silver);border:1px solid var(--line);box-shadow:none}
 button.danger{background:linear-gradient(90deg,#c21847,#ff5c7a);color:#fff}
-button:disabled{opacity:.5}
+button:disabled{opacity:.38;cursor:not-allowed;box-shadow:none;filter:grayscale(.35)}
+.pick-label{display:block;margin:14px 0 4px;font-size:17px;font-weight:900;letter-spacing:.02em;color:var(--gold);text-shadow:0 0 12px #ffc21f99,0 0 22px #c93bff66}
+.pick-select{border:2px solid var(--gold)!important;background:linear-gradient(90deg,#2a1668,#12073a)!important;color:var(--gold2)!important;font-weight:800;box-shadow:0 0 14px #ffc21f55,inset 0 0 12px #c93bff33}
+.pick-select:focus{outline:3px solid var(--magenta);border-color:var(--magenta)!important;box-shadow:0 0 18px #c93bff88}
+.pick-qty{border:2px solid var(--neon)!important;text-align:center;font-weight:900;color:var(--gold2)!important}
+.pick-actions{margin-top:16px!important;padding-top:12px;border-top:1px dashed var(--line)}
+.qty-actions{margin-top:10px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;overflow-x:auto;z-index:5;
  background:linear-gradient(90deg,#12073a,#1d0b57,#0a1e5e);border-top:2px solid var(--gold);box-shadow:0 -4px 20px #8b3dff44}
 nav button{flex:1;background:none;color:var(--mut);border:0;border-radius:0;padding:13px 6px;font-size:13px;white-space:nowrap;box-shadow:none}
@@ -543,17 +549,21 @@ function renderSaleList(){
  $('sale-list').innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>`
  <div class="card prod"><div>${prodThumb(p)} <b>${esc(p.name)}</b> <span class="mut">${esc(p.presentation||'')}</span><br>
  ${money(p.sale_price)} · ${stockBadge(p)}</div>
- <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">1</b>
- <button class="sec" onclick="chg('${p.id}',1)">+</button>
- <button class="sec" ${p.stock===0?'disabled':''} onclick="viewQuickBill('${p.id}')">🧾 Ver cuenta</button>
- <button ${p.stock===0?'disabled':''} onclick="sell('${p.id}')">💵 Cobrar</button></div></div>`).join('')
+ <div class="qty"><button class="sec" onclick="chg('${p.id}',-1)">−</button><b id="q-${p.id}">0</b>
+ <button class="sec" ${p.stock===0?'disabled':''} onclick="chg('${p.id}',1)">+</button></div>
+ <div class="row qty-actions"><button class="sec" id="qv-${p.id}" disabled onclick="viewQuickBill('${p.id}')">🧾 Ver cuenta</button>
+ <button id="qs-${p.id}" disabled onclick="sell('${p.id}')">💵 Cobrar</button></div></div>`).join('')
  ||'<p class="mut">Crea el primer producto en Productos.</p>';
 }
-window.chg=(id,d)=>{const e=$('q-'+id),p=products.find(x=>x.id===id);
- e.textContent=Math.min(p?p.stock:1,Math.max(1,+e.textContent+d))};
+window.chg=(id,d)=>{const e=$('q-'+id),p=products.find(x=>x.id===id);if(!e)return;
+ const qty=Math.min(p?p.stock:0,Math.max(0,(+e.textContent||0)+d));e.textContent=qty;
+ const ok=!!p&&p.stock>0&&qty>=1;
+ if($('qv-'+id))$('qv-'+id).disabled=!ok;
+ if($('qs-'+id))$('qs-'+id).disabled=!ok};
 function quickReceipt(id,pending=false){
  const p=products.find(x=>x.id===id);if(!p)return null;
- const qty=+$('q-'+id).textContent||1;
+ const qty=+$('q-'+id).textContent||0;
+ if(qty<1)return null;
  return {id:'venta-rapida-'+id,fecha:new Date().toISOString(),mesa:'Venta rápida',
   cliente:'',atendio:me.id,method:pending?null:'efectivo',pending,
   total:qty*+p.sale_price,
@@ -561,12 +571,13 @@ function quickReceipt(id,pending=false){
    qty,unit:+p.sale_price,total:qty*+p.sale_price}]};
 }
 window.viewQuickBill=id=>{
- const bill=quickReceipt(id,true);if(!bill)return;
+ const bill=quickReceipt(id,true);if(!bill)return toast('⚠️ Elige una cantidad de 1 o más');
  bill.onPay=()=>sell(id);
  openSaleReceipt(bill)};
 window.sell=async id=>{
  const p=products.find(x=>x.id===id);if(!p)return;
- const bill=quickReceipt(id,true),qty=bill.items[0].qty,total=bill.total;
+ const bill=quickReceipt(id,true);if(!bill)return toast('⚠️ Elige una cantidad de 1 o más');
+ const qty=bill.items[0].qty,total=bill.total;
  const pay=await openPayment({title:'venta rápida',total,
   detail:bill.items.map(i=>i.name+' ×'+i.qty+' = '+money(i.total)).join('\n'),
   onViewBill:()=>openSaleReceipt({...bill,onPay:null})});
@@ -903,12 +914,14 @@ function renderMesas(){
    <button class="danger" onclick="removeMesaItem('${i.id}')">Quitar</button></span></div>`).join('')
    ||'<p class="mut">Sin productos todavía.</p>'}
   <input placeholder="🔎 Buscar producto para esta mesa…" oninput="filterMesaProducts('${m.id}',this.value)">
-  <div class="row"><select id="mp-${m.id}" onchange="mesaProdPreview('${m.id}')">${products.map(p=>
-   `<option value="${p.id}" ${p.stock===0?'disabled':''}>${p.name} ${p.presentation||''} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('')}</select>
-  <input id="mq-${m.id}" type="number" min="1" value="1" inputmode="numeric" style="max-width:90px"></div>
-  <div id="mpimg-${m.id}">${products[0]?prodName(products[0],'<b>'+esc(products[0].name)+'</b>',true):''}</div>
-  <div class="row"><button class="sec" onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button>
-  <button class="sec" onclick="repeatRound('${m.id}')" ${items.length?'':'disabled'}>🔁 Repetir ronda</button></div>
+  <label class="pick-label" for="mp-${m.id}">👉 Producto a seleccionar</label>
+  <div class="row"><select class="pick-select" id="mp-${m.id}" onchange="mesaProdPreview('${m.id}')">
+   <option value="" selected>👉 Producto a seleccionar</option>${products.map(p=>
+   `<option value="${p.id}" ${p.stock===0?'disabled':''}>${esc(p.name)} ${esc(p.presentation||'')} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('')}</select>
+  <input class="pick-qty" id="mq-${m.id}" type="number" min="1" value="" placeholder="0" inputmode="numeric" style="max-width:90px" oninput="validateMesaPick('${m.id}')"></div>
+  <div id="mpimg-${m.id}"><span class="mut">Elige un producto y escribe la cantidad para habilitar «Agregar».</span></div>
+  <div class="row pick-actions"><button id="madd-${m.id}" disabled onclick="addMesaItem('${m.id}')">➕ Agregar a la mesa</button></div>
+  <div class="row" style="margin-top:10px"><button class="sec" onclick="repeatRound('${m.id}')" ${items.length?'':'disabled'}>🔁 Repetir ronda</button></div>
   ${admin()?`<div class="row"><button class="sec" onclick="adminEditMesa('${m.id}')">✏️ Editar mesa (admin)</button>
   <button class="danger" onclick="adminDeleteMesa('${m.id}')">Eliminar mesa (admin)</button></div>`:''}
   <div class="row"><button class="sec" onclick="mesaNote('${m.id}')">📝 Nota</button>
@@ -934,11 +947,19 @@ $('mesa-open').onclick=async()=>{
  const {error}=await sb.rpc('inv_open_mesa',{p_nombre:nombre});
  toast(error?'⚠️ '+error.message:'✅ Mesa abierta: '+nombre);
  if(!error){$('mesa-name').value='';await load()}};
+window.validateMesaPick=mesaId=>{
+ const sel=$('mp-'+mesaId),q=$('mq-'+mesaId),btn=$('madd-'+mesaId);
+ if(!sel||!q||!btn)return false;
+ const pr=products.find(x=>x.id===sel.value),qty=parseInt(q.value,10);
+ const ok=!!pr&&pr.stock>0&&Number.isFinite(qty)&&qty>=1&&qty<=pr.stock;
+ btn.disabled=!ok;return ok};
 window.addMesaItem=async mesaId=>{
- const prod=$('mp-'+mesaId).value,qty=+$('mq-'+mesaId).value||0;
- if(!prod||qty<=0)return toast('⚠️ Elige producto y cantidad');
+ const sel=$('mp-'+mesaId),q=$('mq-'+mesaId);
+ const prod=sel?sel.value:'',qty=q?parseInt(q.value,10):0;
+ if(!validateMesaPick(mesaId))return toast('⚠️ Elige «Producto a seleccionar» y una cantidad de 1 o más');
  const {error}=await sb.rpc('inv_add_mesa_item',{p_mesa:mesaId,p_product:prod,p_qty:qty});
- toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');if(!error)await load()};
+ toast(error?'⚠️ '+error.message:'✅ Agregado a la mesa');
+ if(!error){if(sel)sel.value='';if(q)q.value='';mesaProdPreview(mesaId);await load()}};
 window.removeMesaItem=async itemId=>{
  const i=mesaItems.find(x=>x.id===itemId);if(!i)return;
  const v=await openModal({title:'Quitar de la mesa',danger:true,saveLabel:'Quitar',
@@ -948,12 +969,14 @@ window.removeMesaItem=async itemId=>{
  toast(error?'⚠️ '+error.message:'✅ Quitado, stock devuelto');if(!error)await load()};
 window.filterMesaProducts=(mesaId,q)=>{const sel=$('mp-'+mesaId);if(!sel)return;
  const cur=sel.value;q=q.toLowerCase();
- sel.innerHTML=products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>
+ sel.innerHTML='<option value="">👉 Producto a seleccionar</option>'+products.filter(p=>p.name.toLowerCase().includes(q)).map(p=>
   `<option value="${p.id}" ${p.stock===0?'disabled':''}>${esc(p.name)} ${esc(p.presentation||'')} · ${money(p.sale_price)} · quedan ${p.stock}</option>`).join('');
- if([...sel.options].some(o=>o.value===cur))sel.value=cur;mesaProdPreview(mesaId)};
+ sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';mesaProdPreview(mesaId)};
 window.mesaProdPreview=mesaId=>{const sel=$('mp-'+mesaId),box=$('mpimg-'+mesaId);
  if(!sel||!box)return;const pr=products.find(x=>x.id===sel.value);
- box.innerHTML=pr?prodName(pr,'<b>'+esc(pr.name)+'</b> '+esc(pr.presentation||''),true):''};
+ box.innerHTML=pr?prodName(pr,'<b>'+esc(pr.name)+'</b> '+esc(pr.presentation||''),true)
+  :'<span class="mut">Elige un producto y escribe la cantidad para habilitar «Agregar».</span>';
+ validateMesaPick(mesaId)};
 window.mesaNote=async mesaId=>{const m=mesas.find(x=>x.id===mesaId);if(!m)return;
  const v=await openModal({title:'Nota de '+m.nombre,desc:'Ej. cumpleaños, pagan por separado, sin hielo…',
   fields:[{name:'note',label:'Nota (déjala vacía para borrarla)',value:m.note||''}]});
